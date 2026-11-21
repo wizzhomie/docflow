@@ -35,8 +35,11 @@
   .topbar {
     display: flex; align-items: center; gap: 18px;
     padding: 16px 26px; border-bottom: 1px solid var(--line);
-    background: rgba(7,8,13,.7); backdrop-filter: blur(12px);
-    position: sticky; top: 0; z-index: 20;
+    background: rgba(7,8,13,.92); backdrop-filter: blur(12px);
+    /* Fixed, not sticky: the bar must never travel with the page, whatever the
+       scroll container turns out to be. Its height is measured into body
+       padding so the content still starts below it. */
+    position: fixed; top: 0; left: 0; right: 0; z-index: 20;
   }
   .logo { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.05rem; letter-spacing: -.02em; text-decoration: none; }
   .logo-mark {
@@ -916,6 +919,14 @@ async function refresh() {
 }
 
 bindDrop();
+// The header is fixed, so the page has to reserve the height it actually takes:
+// it grows when the buttons wrap on a narrow window.
+const fitHeader = () => {
+  const bar = $('.topbar');
+  if (bar) document.body.style.paddingTop = bar.offsetHeight + 'px';
+};
+fitHeader();
+addEventListener('resize', fitHeader);
 loadSamples();
 // The type labels come from the config, so the first render waits for it.
 loadConfig().finally(refresh);
