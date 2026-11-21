@@ -99,10 +99,6 @@
   .preview { margin-top: 16px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #fff; }
   .preview iframe { width: 100%; height: 420px; border: 0; display: block; }
   .preview pre { margin: 0; padding: 16px; background: #0b0d14; color: #c7cbe0; font-size: .78rem; white-space: pre-wrap; max-height: 420px; overflow: auto; }
-  /* A scanned page is taller than the card: it scrolls inside a fixed box so the
-     field panel keeps its place on the screen instead of being pushed below. */
-  .preview img { width: 100%; display: block; }
-  .preview.scrolled { max-height: 460px; overflow: auto; }
   .empty-preview { padding: 40px 20px; text-align: center; color: #5d6377; background: #0b0d14; font-size: .85rem; }
   /* The way back to the upload form sits under the document it belongs to. */
   .doc-actions { display: flex; justify-content: flex-end; margin-top: 12px; }
@@ -512,18 +508,14 @@ function confClass(c) {
 function renderPreview(meta) {
   const box = $('#preview');
   if (!meta) {
-    box.className = 'preview';
     box.innerHTML = '<div class="empty-preview">Document preview will appear here</div>';
     return;
   }
   if (meta.suffix === '.pdf') {
-    box.className = 'preview';
     box.innerHTML = `<iframe src="/files/${meta.id}#toolbar=0&navpanes=0&view=FitH" title="Document preview"></iframe>`;
   } else if (IMAGE_EXTS.includes(meta.suffix)) {
-    box.className = 'preview scrolled';
-    box.innerHTML = `<img src="/files/${meta.id}" alt="Document preview" />`;
+    box.innerHTML = `<img src="/files/${meta.id}" alt="Document preview" style="max-width:100%;display:block" />`;
   } else {
-    box.className = 'preview';
     const text = (meta.text_preview || 'No text').replace(/[<>&]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]));
     box.innerHTML = `<pre>${text}</pre>`;
   }
