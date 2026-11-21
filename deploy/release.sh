@@ -48,8 +48,13 @@ head_commit() {
 
 gate() {
     echo "== gate"
-    as_owner bash -c "cd '$DOCFLOW_ROOT' && .venv/bin/python -m ruff check ."
-    as_owner bash -c "cd '$DOCFLOW_ROOT' && .venv/bin/python tests/run_eval.py >/dev/null"
+    # Every step needs its own `|| return`: the caller runs `gate || die`, which
+    # switches errexit off for the whole function, so a bare command that fails
+    # (a linter, the eval) would be ignored and the release would go out anyway.
+    as_owner bash -c "cd '$DOCFLOW_ROOT' && .venv/bin/python -m ruff check ." \
+        || { echo "gate: the DocFlow lint failed"; return 1; }
+    as_owner bash -c "cd '$DOCFLOW_ROOT' && .venv/bin/python tests/run_eval.py" \
+        || { echo "gate: the regression baseline failed"; return 1; }
     as_owner bash -c "cd '$DOCFLOW_ROOT' && .venv/bin/python -m pytest -q --cov --cov-fail-under=68" \
         || { echo "gate: the DocFlow suite failed"; return 1; }
     as_owner bash -c "cd '$DOCFLOW_ROOT/assistant' && .venv/bin/python -m ruff check ." \
