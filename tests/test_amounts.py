@@ -139,3 +139,25 @@ def test_the_numero_sign_read_as_a_cyrillic_pair_still_gives_the_number():
         'Всього з ПДВ           11800.00',
     ])
     assert parse(text)['fields']['number']['value'] == '171'
+
+
+def test_a_settlement_account_without_the_ua_prefix_is_kept():
+    text = '\n'.join([
+        'Рахунок на оплату № 171 від 10.04.2024',
+        'Постачальник: ТОВ «Продавай»',
+        'p/p 12345678901234567890',
+        'Банк МійБанк, МФО 1234567',
+        'Всього з ПДВ  11800.00',
+    ])
+    # OCR prints «р/р» in the Latin alphabet often enough to matter.
+    assert parse(text)['fields']['iban']['value'] == '12345678901234567890'
+
+
+def test_a_ua_iban_still_wins_over_a_short_account():
+    text = '\n'.join([
+        'Рахунок на оплату № 171 від 10.04.2024',
+        'Постачальник: ТОВ «Продавай»',
+        'IBAN UA903052992990004149123456789',
+        'Всього з ПДВ  11800.00',
+    ])
+    assert parse(text)['fields']['iban']['value'] == 'UA903052992990004149123456789'

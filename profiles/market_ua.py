@@ -51,7 +51,8 @@ LABELS = {
     'phone': [r'тел\.?', r'телефон', r'моб\.?'],
     'email': [r'e-?mail', r'ел\.\s*пошта', r'эл\.\s*почта'],
     'bank': [r'банк'],
-    'iban': [r'iban', r'р/р', r'розрахунковий\s+рахунок'],
+    # OCR reads «р/р» as «p/p» often enough that both alphabets are listed.
+    'iban': [r'iban', r'[рp]\s*/\s*[рp]', r'розрахунковий\s+рахунок'],
     'contact': [r'контактна\s+особа', r'контактное\s+лицо', r'менеджер'],
 }
 
@@ -75,6 +76,10 @@ PAYMENT_DEADLINE_LABELS = [
 
 TAX_ID_RE = r'\d{8}|\d{10,12}'
 IBAN_RE = r'UA\d{27}'
+# A Ukrainian settlement account («р/р») printed without the UA prefix: 20+ digits.
+# It is the same banking requisite as an IBAN, only in the pre-IBAN form, and a
+# record without it loses the account a payment is supposed to go to.
+ACCOUNT_RE = r'\d{20,29}'
 IBAN_CANDIDATE_RE = r'\bUA[\s\d]{26,45}'
 PHONE_RE = r'\+?380[\s\-]?\(?\d{2,3}\)?[\s\-]?\d{3}[\s\-]?\d{2}[\s\-]?\d{2}'
 PHONE_LOCAL_RE = r'\(?0\d{2,3}\)?[\s\-]?\d{3}[\s\-]?\d{2}[\s\-]?\d{2}'

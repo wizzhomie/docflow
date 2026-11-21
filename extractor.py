@@ -357,6 +357,24 @@ def _normalise_phone(raw: str, profile) -> str | None:
     return digits if 11 <= len(digits) <= 13 else None
 
 
+def _extract_account(text: str, profile) -> str | None:
+    """A «р/р» account printed without the UA prefix is the same requisite as an IBAN."""
+    pattern = getattr(profile, 'ACCOUNT_RE', None)
+    if not pattern:
+        return None
+    labels = '|'.join(profile.LABELS.get('iban', []))
+    if not labels:
+        return None
+    for line in text.splitlines():
+        if not re.search(labels, line, re.I):
+            continue
+        for match in re.finditer(r'\d[\d\s]{17,}', line):
+            candidate = re.sub(r'\s', '', match.group(0))
+            if re.fullmatch(pattern, candidate):
+                return candidate
+    return None
+
+
 def _extract_iban(text: str, profile) -> str | None:
     # Grouping spaces differ per document, so whitespace is stripped before the
     # profile's format check; the canonical form is what reaches CRM.
@@ -499,7 +517,7 @@ def parse_invoice(
         payer = recipient
     phone = _extract_phone(t, profile)
     email = _extract_email(t)
-    iban = _extract_iban(t, profile)
+    iban = _extract_iban(t, profile) or _extract_account(t, profile)
     bank = _label_value(t, patterns['bank_labels'])
     address = _label_value(t, patterns['address_labels'])
     contact_person = _label_value(t, patterns['contact_labels'])
