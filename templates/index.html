@@ -77,6 +77,14 @@
   .card-head h2 { font-size: .95rem; font-weight: 600; letter-spacing: -.01em; }
   .card-head .hint { margin-left: auto; font-size: .76rem; color: var(--muted); }
   .card-body { padding: 18px; }
+  /* Once a document is loaded the page is about that document: a title row would
+     only eat width above it, so the file name stays as a thin strip and the page
+     itself fills the whole card. */
+  .doc-head { padding: 10px 16px; }
+  .doc-head .hint { margin-left: 0; }
+  .doc-body.filled { padding: 0; }
+  .doc-body.filled .preview { margin-top: 0; border: 0; border-radius: 0; }
+  .doc-body.filled .doc-actions { padding: 12px 18px 18px; margin-top: 0; }
 
   .drop {
     border: 1.5px dashed rgba(255,255,255,.18); border-radius: 14px;
@@ -240,11 +248,10 @@
 <div class="wrap">
   <div class="grid">
     <section class="card">
-      <div class="card-head">
-        <h2>Document</h2>
+      <div class="card-head doc-head" id="doc-head" hidden>
         <span class="hint" id="doc-name">not loaded</span>
       </div>
-      <div class="card-body">
+      <div class="card-body doc-body" id="doc-body">
         <div class="drop" id="drop">
           <div class="ico">⇪</div>
           <b>Drop an invoice here</b>
@@ -714,6 +721,10 @@ function setUploadVisible(visible) {
 function loadDoc(meta) {
   current = meta;
   setUploadVisible(!meta);
+  const head = $('#doc-head');
+  if (head) head.hidden = !meta;
+  const body = $('#doc-body');
+  if (body) body.classList.toggle('filled', !!meta);
   $('#doc-name').textContent = meta ? meta.filename : 'not loaded';
   renderPreview(meta);
   renderFields(meta);
