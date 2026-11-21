@@ -17,13 +17,13 @@ the delivery note. This module only states what makes an invoice an invoice.
 """
 
 from profiles.market_ua import (
+    ACCOUNT_RE,
     COMMENT_LABELS,
     CORE_FIELD_KEYS,
     CURRENCY,
     DATE_PREFIXES,
     DEFAULT_CURRENCY,
     FIELD_KEYS,
-    ACCOUNT_RE,
     IBAN_CANDIDATE_RE,
     IBAN_RE,
     INVARIANTS,
@@ -33,10 +33,10 @@ from profiles.market_ua import (
     NUMBER_MARKERS,
     OCR_LANGS,
     OPTIONAL_FIELD_KEYS,
+    PAYMENT_DEADLINE_LABELS,
     PHONE_COUNTRY_CODE,
     PHONE_LOCAL_RE,
     PHONE_RE,
-    PAYMENT_DEADLINE_LABELS,
     PHONE_TRUNK_PREFIX,
     TAX_ID_PREFIXES,
     TAX_ID_RE,

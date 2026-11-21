@@ -19,7 +19,7 @@ import profiles
 
 
 def parse(text: str) -> dict:
-    profile = profiles.get_profile('invoice_ua')
+    profiles.get_profile('invoice_ua')
     items = extractor.parse_items(text)
     return extractor.parse_invoice(text, items=items)
 
