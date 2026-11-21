@@ -226,12 +226,15 @@ def _value_for(name: str, span: str):
     return span
 
 
-def resolve(plan: dict, text: str, tracer=None) -> dict[str, Resolved]:
+def resolve(plan: dict, text: str, fields=None, tracer=None) -> dict[str, Resolved]:
     """Keep only pointers that point at text that is really there."""
     lines = text.splitlines()
     out: dict[str, Resolved] = {}
     dropped: list[dict] = []
-    for name in FIELDS:
+    # The field set belongs to the document type: an invoice has a payee and a
+    # payer, an act does not, and the model must not be asked about fields the
+    # record has no room for.
+    for name in (fields or FIELDS):
         pointer = (plan.get('fields') or {}).get(name)
         if pointer is None:
             dropped.append({'field': name, 'reason': 'not returned by the model'})
@@ -305,7 +308,7 @@ def apply(parsed: dict, text: str, shadow: bool = False, tracer=None) -> dict[st
     # Called without the keyword when nothing is tracing: existing fakes of `_ask`
     # take the text alone, and a diagnostic argument must not change that contract.
     plan = _ask(text, tracer=tracer) if tracer is not None else _ask(text)
-    resolved = resolve(plan, text, tracer=tracer)
+    resolved = resolve(plan, text, fields=tuple(parsed.get('fields') or FIELDS), tracer=tracer)
     if shadow:
         return resolved
     fields = parsed.setdefault('fields', {})

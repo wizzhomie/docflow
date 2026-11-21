@@ -35,6 +35,7 @@ from profiles.market_ua import (
     PHONE_COUNTRY_CODE,
     PHONE_LOCAL_RE,
     PHONE_RE,
+    PAYMENT_DEADLINE_LABELS,
     PHONE_TRUNK_PREFIX,
     TAX_ID_PREFIXES,
     TAX_ID_RE,
@@ -66,7 +67,10 @@ __all__ = [
     'PHONE_COUNTRY_CODE',
     'PHONE_LOCAL_RE',
     'PHONE_RE',
+    'PAYMENT_DEADLINE_LABELS',
     'PHONE_TRUNK_PREFIX',
+    'RECIPIENT_LABELS',
+    'PAYER_LABELS',
     'TAX_ID_PREFIXES',
     'TAX_ID_RE',
     'VAT_DETAIL_RE',
@@ -86,6 +90,13 @@ DETECT_MARKERS = [r'^\s*рахунок\b', r'^\s*сч[её]т\b', r'рахуно
 
 # «Рахунок на оплату № 55»: the words between the document title and the number.
 NUMBER_CONTEXT_RE = r'(?:\s+на\s+оплату)?'
+
+# A «Рахунок на оплату» carries three parties and they are not the same one:
+# the supplier issues the invoice, the recipient (одержувач) receives the money,
+# the payer (платник) pays it. On a payment form the payee can be a ФОП while the
+# invoice came from a ТОВ, so collapsing them into `supplier` loses a party.
+RECIPIENT_LABELS = [r'одержувач\w*', r'отримувач\w*', r'получатель\w*']
+PAYER_LABELS = [r'платник\w*', r'плательщик\w*']
 
 # Grand total vs subtotal labels.
 TOTAL_LABELS = [r'(?:всього|усього)\s+до\s+сплати', r'до\s+сплати', r'всего\s+к\s+оплате']
@@ -111,6 +122,8 @@ UI_LABELS = {
     'bank': 'Bank',
     'iban': 'IBAN',
     'contact_person': 'Contact person',
+    'recipient': 'Payee (одержувач)',
+    'payer': 'Payer (платник)',
 }
 
 SOURCE_LABELS = {
@@ -124,4 +137,6 @@ SOURCE_LABELS = {
     'phone': 'Телефон',
     'bank': 'Банк',
     'contact_person': 'Контактна особа',
+    'recipient': 'Одержувач',
+    'payer': 'Платник',
 }

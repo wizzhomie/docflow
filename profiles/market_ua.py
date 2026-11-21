@@ -57,6 +57,18 @@ LABELS = {
 # «ЕДРПОУ» often enough that the tax id must survive the mangling.
 TAX_ID_PREFIXES = [r'єдрпоу', r'едрпоу', r'іпн', r'инн', r'inh']
 
+# Lines that carry a payment deadline, not the document date: «Сплатити до
+# 17.04.2024» comes before the invoice date on a scanned form and used to win.
+PAYMENT_DEADLINE_LABELS = [
+    r'сплатити\s+до',
+    r'оплатити\s+до',
+    r'до\s+сплати',
+    r'срок\s+оплати',
+    r'термін\s+оплати',
+    r'оплата\s+до',
+    r'платіж\s+до',
+]
+
 # --- value formats ----------------------------------------------------------
 
 TAX_ID_RE = r'\d{8}|\d{10,12}'

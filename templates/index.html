@@ -241,6 +241,7 @@
       <div class="card-head">
         <h2>Document</h2>
         <span class="hint" id="doc-name">not loaded</span>
+        <button class="btn" id="new-doc" hidden style="margin-left:auto">New document</button>
       </div>
       <div class="card-body">
         <div class="drop" id="drop">
@@ -648,6 +649,7 @@ function renderFields(meta) {
   const wrap = $('#fields-wrap');
   const actions = $('#actions');
   if (!meta) {
+    setUploadVisible(true);
     wrap.innerHTML = '<div class="empty-state">Upload a document to see<br>extracted data</div>';
     actions.hidden = true;
     $('#conf-label').textContent = '—';
@@ -656,7 +658,13 @@ function renderFields(meta) {
   const fields = meta.parsed.fields;
   // Labels come from the profile that recognised the document.
   const labels = meta.parsed.field_labels || {};
-  wrap.innerHTML = '<div class="fields">' + FIELDS.map((f) => {
+  // A field the document type adds (an invoice has a payee and a payer) is shown
+  // even though the static form above does not know it: the profile names it.
+  const known = new Set(FIELDS.map((f) => f.key));
+  const extra = Object.keys(fields)
+    .filter((key) => !known.has(key) && labels[key])
+    .map((key) => ({ key, label: labels[key], type: 'text', wide: true }));
+  wrap.innerHTML = '<div class="fields">' + FIELDS.concat(extra).map((f) => {
     const item = fields[f.key] || { value: '', confidence: 0 };
     const value = item.value ?? '';
     const cls = item.confidence === 0 ? 'missing' : item.confidence < 0.7 ? 'low' : '';
@@ -687,9 +695,22 @@ function renderFields(meta) {
   actions.hidden = false;
 }
 
+// Once a document is on screen it owns the panel: the drop zone and the sample
+// chips move out of the way, and «New document» brings them back. A form that
+// stays on top of a loaded document is a second, competing focus.
+function setUploadVisible(visible) {
+  for (const id of ['#drop', '#samples']) {
+    const box = $(id);
+    if (box) box.style.display = visible ? '' : 'none';
+  }
+  const button = $('#new-doc');
+  if (button) button.hidden = visible;
+}
+
 function loadDoc(meta) {
   current = meta;
-  $('#doc-name').textContent = meta.filename;
+  setUploadVisible(!meta);
+  $('#doc-name').textContent = meta ? meta.filename : 'not loaded';
   renderPreview(meta);
   renderFields(meta);
 }
@@ -885,6 +906,7 @@ loadSamples();
 loadConfig().finally(refresh);
 $('#confirm').onclick = confirmDoc;
 $('#reject').onclick = resetDoc;
+$('#new-doc').onclick = () => { loadDoc(null); };
 $('#mb-check').onclick = checkMailbox;
 </script>
 

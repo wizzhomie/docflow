@@ -75,3 +75,43 @@ def test_glued_money_ignores_short_and_decorated_runs():
     assert extractor._glued_money('Всього: 1234') is None
     assert extractor._glued_money('Всього: 1 200,00 грн') is None
     assert extractor._glued_money('код 33445566') is None
+
+
+PAYMENT_FORM = '\n'.join([
+    'Постачальник: | ТОВ "ПРОДАВАЙ24 ТЕСТ КОМПАНІ"',
+    'ЄДРПОУ 1234567890',
+    'Одержувачі        ФОП Волошин Мирон Іванович',
+    'Платник:            той самий',
+    'Сплатити до:       17.04.2024',
+    'Рахунок-фактура Ме171',
+    'від 10.04.2024р.',
+    'Всього з ПДВ           11800.00',
+])
+
+
+def test_the_invoice_date_is_not_the_payment_deadline():
+    parsed = parse(PAYMENT_FORM)
+    assert parsed['fields']['date']['value'] == '2024-04-10'
+
+
+def test_the_payee_is_a_party_of_its_own_and_not_the_supplier():
+    parsed = parse(PAYMENT_FORM)
+    assert parsed['fields']['supplier']['value'] == 'ТОВ "ПРОДАВАЙ24 ТЕСТ КОМПАНІ"'
+    assert parsed['fields']['recipient']['value'] == 'ФОП Волошин Мирон Іванович'
+
+
+def test_a_same_payer_phrase_means_the_party_named_above():
+    parsed = parse(PAYMENT_FORM)
+    assert parsed['fields']['payer']['value'] == 'ФОП Волошин Мирон Іванович'
+
+
+def test_other_document_types_do_not_grow_payment_parties():
+    act = '\n'.join([
+        'Акт виконаних робіт № 12 від 05.06.2026',
+        'Виконавець: ТОВ «Підрядник»',
+        'Замовник: ТОВ «Замовник»',
+        'Всього: 2 400,00 грн',
+    ])
+    parsed = extractor.parse_invoice(act, profile=profiles.get_profile('act_ua'))
+    assert 'recipient' not in parsed['fields']
+    assert 'payer' not in parsed['fields']

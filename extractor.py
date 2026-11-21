@@ -30,6 +30,8 @@ SOURCE_FALLBACKS = {
     'bank': 'Bank',
     'iban': 'IBAN',
     'contact_person': 'Contact person',
+    'recipient': 'Payee block',
+    'payer': 'Payer block',
 }
 
 
@@ -239,7 +241,14 @@ def _tidy_supplier(value: str | None, tax_prefixes: str) -> str | None:
     if not value:
         return None
     cut = re.split(rf'[,;]?\s*(?:{tax_prefixes})\b', value, maxsplit=1, flags=re.I)[0]
-    cleaned = re.sub(r'\s{2,}', ' ', cut).strip(' .,;:-')
+    cleaned = re.sub(r'\s{2,}', ' ', cut).strip(' .,;:-|')
+    # A column border in front of the name is not part of it.
+    cleaned = re.sub(r'^[^\w\u0410-\u044f\u0406\u0456\u0407\u0457\u0404\u0454\u0490\u0491]+', '', cleaned).strip()
+    # An opening quote without its pair is OCR noise, not part of the name.
+    if cleaned.count('"') % 2:
+        cleaned = cleaned.replace('"', '').strip()
+    if cleaned.count('«') != cleaned.count('»'):
+        cleaned = cleaned.replace('«', '').replace('»', '').strip()
     return cleaned or None
 
 
@@ -290,6 +299,34 @@ def _label_value(text: str, labels: str) -> str | None:
         return None
     value = match.group(1).strip(' .,;:-')
     return value or None
+
+
+def _party_name(text: str, labels: str | None) -> str | None:
+    """The name printed after a party label, on the same line.
+
+    A scanned payment form puts the label and the value in two columns, and OCR
+    leaves the column border behind («Одержувачі   | ФОП Волошин»), so leading
+    separators are dropped and a run of spaces ends the value: what follows the
+    gap is another column (address, tax id), not part of the name.
+    """
+    if not labels:
+        return None
+    for line in text.splitlines():
+        # A party value is separated by a colon or by a column gap. A single space
+        # after the label starts a phrase, not a name: «Платник податку на прибуток
+        # на загальних підставах» is the taxpayer status line, not the payer.
+        # The label must open the line: «Банк отримувача» and «отримувач послуг» are
+        # other people's headings, and «КРЕДИТ рах Ме» is a bank column, not a party.
+        match = re.search(rf'^\W*(?:{labels})\s*(?:[:\-]\s*|\s{{2,}})(.+)$', line, re.I)
+        if not match:
+            continue
+        value = re.split(r'\s{3,}|\t|[;|]', match.group(1))[0]
+        value = value.strip(' .,;:-|\u00ab\u00bb"')
+        if re.match(r'(?i)податку\b', value):
+            continue
+        if re.search(r'[A-Za-z\u0410-\u044f\u0406\u0456\u0407\u0457\u0404\u0454\u0490\u0491]', value):
+            return value
+    return None
 
 
 def _extract_phone(text: str, profile) -> str | None:
@@ -393,9 +430,18 @@ def parse_invoice(
         date = _date(m.group(2))
 
     if date is None:
-        dm = re.search(r'(?<!\d)(\d{1,2}\s*[.\-/]\s*\d{1,2}\s*[.\-/]\s*\d{2,4})(?!\d)', flat)
-        if dm:
-            date = _date(dm.group(1))
+        # «Сплатити до 17.04.2024» sits above the invoice date on a payment form, so
+        # a deadline line is skipped instead of winning the first match.
+        deadlines = getattr(profile, 'PAYMENT_DEADLINE_LABELS', ())
+        deadline_re = re.compile('|'.join(deadlines), re.I) if deadlines else None
+        pattern = re.compile(r'(?<!\d)(\d{1,2}\s*[.\-/]\s*\d{1,2}\s*[.\-/]\s*\d{2,4})(?!\d)')
+        for line in flat.splitlines():
+            if deadline_re is not None and deadline_re.search(line):
+                continue
+            dm = pattern.search(line)
+            if dm:
+                date = _date(dm.group(1))
+                break
 
     supplier, tax_id = _find_supplier_and_tax_id(t, flat, patterns)
 
@@ -436,6 +482,12 @@ def parse_invoice(
             currency = code
             break
 
+    recipient = _party_name(t, '|'.join(getattr(profile, 'RECIPIENT_LABELS', [])))
+    payer = _party_name(t, '|'.join(getattr(profile, 'PAYER_LABELS', [])))
+    if payer and re.fullmatch(r'(?i)(той\s+самий|тот\s+же|сам\b|same)', payer.strip()):
+        # «Платник: той самий» means the payer is the party named above, not a
+        # party called «той самий»: copy the recipient rather than a phrase.
+        payer = recipient
     phone = _extract_phone(t, profile)
     email = _extract_email(t)
     iban = _extract_iban(t, profile)
@@ -451,6 +503,14 @@ def parse_invoice(
         'total': _field(total, labels['total'], 0.9 if total is not None else 0.0),
         'vat': _field(vat, labels['vat'], 0.75 if vat is not None else 0.0),
         'currency': _field(currency, labels['currency'], 0.6),
+        **(
+            {
+                'recipient': _field(recipient, labels.get('recipient', 'Payee'), 0.75 if recipient else 0.0),
+                'payer': _field(payer, labels.get('payer', 'Payer'), 0.7 if payer else 0.0),
+            }
+            if hasattr(profile, 'RECIPIENT_LABELS')
+            else {}
+        ),
         'address': _field(address, labels['address'], 0.7 if address else 0.0),
         'phone': _field(phone, labels['phone'], 0.8 if phone else 0.0),
         'email': _field(email, labels['email'], 0.8 if email else 0.0),
