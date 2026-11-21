@@ -69,8 +69,10 @@ __all__ = [
     'PHONE_RE',
     'PAYMENT_DEADLINE_LABELS',
     'PHONE_TRUNK_PREFIX',
+    'PARTY_STATUS_PREFIXES',
     'RECIPIENT_LABELS',
     'PAYER_LABELS',
+    'SAME_PARTY_RE',
     'TAX_ID_PREFIXES',
     'TAX_ID_RE',
     'VAT_DETAIL_RE',
@@ -97,6 +99,11 @@ NUMBER_CONTEXT_RE = r'(?:\s+на\s+оплату)?'
 # invoice came from a ТОВ, so collapsing them into `supplier` loses a party.
 RECIPIENT_LABELS = [r'одержувач\w*', r'отримувач\w*', r'получатель\w*']
 PAYER_LABELS = [r'платник\w*', r'плательщик\w*']
+# «Платник податку на прибуток на загальних підставах» is the taxpayer status line,
+# not a party: a value that starts with this word is refused.
+PARTY_STATUS_PREFIXES = [r'податку\b']
+# «Платник: той самий» points at the party named above instead of naming a new one.
+SAME_PARTY_RE = r'(?i)(той\s+самий|тот\s+же|сам\b|same)'
 
 # Grand total vs subtotal labels.
 TOTAL_LABELS = [r'(?:всього|усього)\s+до\s+сплати', r'до\s+сплати', r'всего\s+к\s+оплате']

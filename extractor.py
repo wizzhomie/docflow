@@ -301,7 +301,7 @@ def _label_value(text: str, labels: str) -> str | None:
     return value or None
 
 
-def _party_name(text: str, labels: str | None) -> str | None:
+def _party_name(text: str, labels: str | None, status_prefixes=()) -> str | None:
     """The name printed after a party label, on the same line.
 
     A scanned payment form puts the label and the value in two columns, and OCR
@@ -322,7 +322,9 @@ def _party_name(text: str, labels: str | None) -> str | None:
             continue
         value = re.split(r'\s{3,}|\t|[;|]', match.group(1))[0]
         value = value.strip(' .,;:-|\u00ab\u00bb"')
-        if re.match(r'(?i)податку\b', value):
+        if any(re.match(prefix, value, re.I) for prefix in status_prefixes):
+            # The label opened the line, but what follows is a status phrase
+            # («платник податку…»), not a party name.
             continue
         if re.search(r'[A-Za-z\u0410-\u044f\u0406\u0456\u0407\u0457\u0404\u0454\u0490\u0491]', value):
             return value
@@ -482,9 +484,13 @@ def parse_invoice(
             currency = code
             break
 
-    recipient = _party_name(t, '|'.join(getattr(profile, 'RECIPIENT_LABELS', [])))
-    payer = _party_name(t, '|'.join(getattr(profile, 'PAYER_LABELS', [])))
-    if payer and re.fullmatch(r'(?i)(той\s+самий|тот\s+же|сам\b|same)', payer.strip()):
+    status_prefixes = tuple(getattr(profile, 'PARTY_STATUS_PREFIXES', ()))
+    recipient = _party_name(
+        t, '|'.join(getattr(profile, 'RECIPIENT_LABELS', [])), status_prefixes
+    )
+    payer = _party_name(t, '|'.join(getattr(profile, 'PAYER_LABELS', [])), status_prefixes)
+    same_party = getattr(profile, 'SAME_PARTY_RE', None)
+    if payer and same_party and re.fullmatch(same_party, payer.strip()):
         # «Платник: той самий» means the payer is the party named above, not a
         # party called «той самий»: copy the recipient rather than a phrase.
         payer = recipient
