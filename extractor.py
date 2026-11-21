@@ -257,6 +257,24 @@ def _last_money(line: str) -> float | None:
     return _money(matches[-1]) if matches else None
 
 
+# OCR drops the decimal separator often enough to matter: «5 550,00» comes back as
+# «555000», «5550.00» as «555000», and a money pattern that insists on the separator
+# then finds nothing on the one line that carries the total. The repair is applied
+# only on a line that a total label already selected, and the value keeps a low
+# weight so a wrong reading cannot outrank a clean number.
+GLUED = re.compile(r'(?<![\d.,])(\d{5,7})(?![\d.,])')
+
+
+def _glued_money(line: str) -> float | None:
+    """A separator-less digit run read as kopecks: «555000» -> 5550.00."""
+    flat = re.sub(r'[\s\u00a0]', '', line)
+    matches = GLUED.findall(flat)
+    if not matches:
+        return None
+    value = round(int(matches[-1]) / 100, 2)
+    return value if value >= 1 else None
+
+
 
 EMAIL_RE = re.compile(r'[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}')
 
@@ -391,6 +409,8 @@ def parse_invoice(
             and re.match(rf'\s*(?:{patterns["subtotal_re"]})\b', low)
         ):
             value = _last_money(line)
+            if value is None:
+                value = _glued_money(line)
             if value is not None:
                 total = value
         if re.search(rf'(?:{patterns["vat_re"]})', low) and not vat_found:
@@ -405,8 +425,10 @@ def parse_invoice(
                     vat = value
                     vat_found = True
 
-    if total is None:
-        total = _last_money(flat)
+    # No «last money in the document» fallback on purpose: on an invoice that ends
+    # with «У тому числі ПДВ: 925,00» the last number is the VAT, and a confident
+    # wrong total is worse than a missing one. Without a labelled line the field
+    # stays empty and review sees it. (`items_sum`/`vat` invariants then say so.)
 
     currency = patterns['currency']
     for code, markers in profile.CURRENCY.items():

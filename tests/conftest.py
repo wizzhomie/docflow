@@ -25,6 +25,8 @@ SETTINGS_KNOBS = (
     'INBOX',
     'INBOX_DONE',
     'CONFIRMED',
+    'TRACES',
+    'TRACE',
     'DEMO_MODE',
     'MAX_UPLOAD_BYTES',
     'MAX_PDF_PAGES',

@@ -57,7 +57,7 @@ def test_the_longest_tax_id_wins_because_a_prefix_is_a_wrong_number():
 
 def test_applying_a_pointer_replaces_the_field_and_records_provenance(monkeypatch):
     parsed = {'fields': {'date': {'value': None}, 'total': {'value': None}}}
-    monkeypatch.setattr(meaning, '_ask', lambda text: fake_plan(
+    monkeypatch.setattr(meaning, '_ask', lambda text, tracer=None: fake_plan(
         date={'line': 1, 'text': '27 січня 2026'},
         total={'line': 4, 'text': 'Всього до сплати: 1 234,56 грн'},
     ))
@@ -71,7 +71,7 @@ def test_applying_a_pointer_replaces_the_field_and_records_provenance(monkeypatc
 
 def test_shadow_mode_records_without_touching_the_parsed_fields(monkeypatch):
     parsed = {'fields': {'date': {'value': '2026-01-01'}}}
-    monkeypatch.setattr(meaning, '_ask', lambda text: fake_plan(
+    monkeypatch.setattr(meaning, '_ask', lambda text, tracer=None: fake_plan(
         date={'line': 1, 'text': '27 січня 2026'}))
     resolved = meaning.apply(parsed, doc_text(), shadow=True)
     assert resolved['date'].value == '2026-01-27'
@@ -80,7 +80,7 @@ def test_shadow_mode_records_without_touching_the_parsed_fields(monkeypatch):
 
 def test_an_unreachable_model_returns_nothing_and_changes_nothing(monkeypatch):
     parsed = {'fields': {'date': {'value': '2026-01-01'}}}
-    monkeypatch.setattr(meaning, '_ask', lambda text: {})
+    monkeypatch.setattr(meaning, '_ask', lambda text, tracer=None: {})
     assert meaning.apply(parsed, doc_text()) == {}
     assert parsed['fields']['date']['value'] == '2026-01-01'
 
@@ -97,7 +97,7 @@ def invoice_text() -> str:
 
 def test_a_changed_value_gets_an_honest_weight_and_is_not_called_verified(monkeypatch):
     parsed = {'fields': {'total': {'value': 1.0, 'confidence': 0.9, 'base_confidence': 0.9}}}
-    monkeypatch.setattr(meaning, '_ask', lambda text: fake_plan(
+    monkeypatch.setattr(meaning, '_ask', lambda text, tracer=None: fake_plan(
         total={'line': 4, 'text': '1 234,56 грн'}))
     meaning.apply(parsed, invoice_text())
     field = parsed['fields']['total']
@@ -110,7 +110,7 @@ def test_a_changed_value_gets_an_honest_weight_and_is_not_called_verified(monkey
 def test_an_agreeing_pointer_keeps_the_parser_weight(monkeypatch):
     parsed = {'fields': {'date': {'value': '2026-01-27', 'confidence': 0.9,
                                   'base_confidence': 0.9}}}
-    monkeypatch.setattr(meaning, '_ask', lambda text: fake_plan(
+    monkeypatch.setattr(meaning, '_ask', lambda text, tracer=None: fake_plan(
         date={'line': 1, 'text': '27 січня 2026'}))
     meaning.apply(parsed, invoice_text())
     field = parsed['fields']['date']
@@ -124,7 +124,7 @@ def test_a_pointer_to_the_vat_line_is_caught_by_revalidation(monkeypatch, tmp_pa
     import settings
 
     monkeypatch.setattr(settings, 'MEANING', 'on')
-    monkeypatch.setattr(meaning, '_ask', lambda text: fake_plan(
+    monkeypatch.setattr(meaning, '_ask', lambda text, tracer=None: fake_plan(
         total={'line': 5, 'text': '205,76 грн'}))
     path = tmp_path / 'invoice.txt'
     path.write_text(invoice_text(), encoding='utf-8')
@@ -143,7 +143,7 @@ def test_a_failed_revalidation_does_not_leave_the_model_value_behind(monkeypatch
     import settings
 
     monkeypatch.setattr(settings, 'MEANING', 'on')
-    monkeypatch.setattr(meaning, '_ask', lambda text: fake_plan(
+    monkeypatch.setattr(meaning, '_ask', lambda text, tracer=None: fake_plan(
         total={'line': 4, 'text': '1 234,56 грн'}))
 
     def broken(*args, **kwargs):
@@ -182,9 +182,46 @@ def test_the_layer_does_not_run_when_it_is_off(monkeypatch, tmp_path):
 
     monkeypatch.setattr(settings, 'MEANING', 'off')
     calls: list[str] = []
-    monkeypatch.setattr(meaning, '_ask', lambda text: calls.append(text) or {})
+    monkeypatch.setattr(meaning, '_ask', lambda text, tracer=None: calls.append(text) or {})
     path = tmp_path / 'invoice.txt'
     path.write_text(invoice_text(), encoding='utf-8')
     meta = intake._process('doc0000002', 'invoice.txt', path, persist=False)
     assert calls == []
     assert 'meaning' not in meta
+
+
+def test_a_groq_key_goes_to_groq_and_never_to_the_local_endpoint(monkeypatch):
+    monkeypatch.delenv('DOCFLOW_MEANING_URL', raising=False)
+    monkeypatch.delenv('DOCFLOW_MEANING_MODEL', raising=False)
+    monkeypatch.delenv('DOCFLOW_MEANING_KEY', raising=False)
+    monkeypatch.setattr(meaning, '_api_key', lambda: 'gsk_testkey')
+
+    endpoints = meaning._endpoints()
+    assert endpoints[0][0] == meaning.GROQ_URL
+    assert endpoints[0][2] == 'gsk_testkey'
+    # the local fallback must not carry the third-party key
+    assert endpoints[1][0] == meaning.DEFAULT_URL
+    assert endpoints[1][2] == ''
+
+
+def test_an_explicit_url_wins_over_the_key_heuristic(monkeypatch):
+    monkeypatch.setenv('DOCFLOW_MEANING_URL', 'http://127.0.0.1:9999/v1/chat/completions')
+    monkeypatch.setenv('DOCFLOW_MEANING_MODEL', 'local-model')
+    monkeypatch.setattr(meaning, '_api_key', lambda: 'gsk_testkey')
+
+    endpoints = meaning._endpoints()
+    assert endpoints == [('http://127.0.0.1:9999/v1/chat/completions', 'local-model', 'gsk_testkey')]
+
+
+def test_a_value_instead_of_a_pointer_is_dropped():
+    # The model answered with values, not pointers (seen on the local small model).
+    # Nothing may be copied from that answer: the field keeps the parser's value.
+    resolved = meaning.resolve({'fields': {'total': '555000 UAH', 'date': '2024-02-27'}}, doc_text())
+    assert resolved == {}
+
+
+def test_a_pointer_that_does_not_parse_is_dropped_and_reported():
+    tracer_dropped = meaning.resolve(
+        {'fields': {'total': {'line': 2, 'text': 'ТОВ «Смак-Дистрибуція»'}}}, doc_text()
+    )
+    assert tracer_dropped == {}

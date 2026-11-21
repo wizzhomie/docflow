@@ -20,6 +20,7 @@ import mailbox
 import profiles
 import settings
 from extractor import extract_text, parse_invoice, parse_items, revise
+from tracing import trace
 
 logger = logging.getLogger('docflow')
 
@@ -102,6 +103,29 @@ def _document_problem(path: Path, size: int | None = None) -> str | None:
     return None
 
 
+def _field_values(parsed: dict) -> dict:
+    """Compact view of a parsed record: what the rules or the model settled on."""
+    values = {}
+    for name, field in (parsed.get('fields') or {}).items():
+        if isinstance(field, dict):
+            values[name] = field.get('value')
+        else:
+            values[name] = field
+    return values
+
+
+def _field_sources(parsed: dict) -> dict:
+    sources = {}
+    for name, field in (parsed.get('fields') or {}).items():
+        if isinstance(field, dict):
+            sources[name] = {
+                'source': field.get('source'),
+                'confidence': field.get('confidence'),
+                'provenance': field.get('provenance'),
+            }
+    return sources
+
+
 def _process(
     doc_id: str,
     filename: str,
@@ -110,16 +134,56 @@ def _process(
     extra: dict | None = None,
     persist: bool = True,
 ) -> dict:
-    text = extract_text(path)
+    tracer = trace(doc_id)
+    try:
+        return _process_traced(doc_id, filename, path, source, extra, persist, tracer)
+    finally:
+        tracer.close()
+
+
+def _process_traced(
+    doc_id: str,
+    filename: str,
+    path: Path,
+    source: str,
+    extra: dict | None,
+    persist: bool,
+    tracer,
+) -> dict:
+    size = path.stat().st_size if path.exists() else None
+    tracer.step(
+        'accept',
+        inputs={'filename': filename, 'source': source, 'suffix': path.suffix.lower()},
+        outputs={'bytes': size},
+    )
+    with tracer.timed('extract', inputs={'path': str(path)}) as step:
+        text = extract_text(path)
+        step['outputs'] = {
+            'chars': len(text),
+            'lines': len(text.splitlines()),
+            'head': text[:600],
+        }
     items = parse_items(text)
     # First pass to get tax_id/supplier for supplier profile
     parsed_preview = parse_invoice(text, items=items)
+    tracer.step(
+        'parse_preview',
+        outputs={'values': _field_values(parsed_preview), 'type': parsed_preview.get('type')},
+    )
     preview_tax_id = parsed_preview['fields'].get('tax_id', {}).get('value')
     preview_supplier = parsed_preview['fields'].get('supplier', {}).get('value')
     # Second pass with supplier profile
-    parsed = parse_invoice(
-        text, items=items, tax_id=preview_tax_id, supplier_name=preview_supplier
-    )
+    with tracer.timed('parse', inputs={'tax_id': preview_tax_id, 'supplier': preview_supplier}) as step:
+        parsed = parse_invoice(
+            text, items=items, tax_id=preview_tax_id, supplier_name=preview_supplier
+        )
+        step['outputs'] = {
+            'values': _field_values(parsed),
+            'items_count': len(items),
+            'items': items[:6],
+            'type': parsed.get('type'),
+            'issues': parsed.get('issues'),
+        }
     if settings.MEANING != 'off':
         # The model only says where the value is printed; a pointer whose text is
         # not on that line is dropped and the parser's value stays. The merge is in
@@ -129,12 +193,23 @@ def _process(
         try:
             import meaning
 
-            resolved = meaning.apply(parsed, text, shadow=settings.MEANING == 'shadow')
+            resolved = meaning.apply(
+                parsed, text, shadow=settings.MEANING == 'shadow', tracer=tracer
+            )
             if settings.MEANING == 'on':
                 # A pointer can name a real line and still the wrong one (the VAT
                 # line as the total), so the changed fields go back through the
                 # invariants before anyone sees them.
                 parsed = revise(parsed, items, profiles.get_profile(parsed.get('type')))
+                tracer.step(
+                    'invariants',
+                    outputs={
+                        'values': _field_values(parsed),
+                        'sources': _field_sources(parsed),
+                        'issues': parsed.get('issues'),
+                        'confidence': parsed.get('confidence'),
+                    },
+                )
             meta_meaning = {
                 'mode': settings.MEANING,
                 'fields': {
@@ -144,6 +219,7 @@ def _process(
             }
         except Exception as error:  # noqa: BLE001 - the model must never break intake
             logger.warning('meaning layer skipped: %s', error)
+            tracer.step('meaning_failed', error=str(error))
             parsed.clear()
             parsed.update(snapshot)
             meta_meaning = None
@@ -169,6 +245,7 @@ def _process(
         docstore._meta_path(doc_id).write_text(
             json.dumps(meta, ensure_ascii=False), encoding='utf-8'
         )
+        tracer.step('persist', outputs={'path': str(docstore._meta_path(doc_id))})
     return meta
 
 

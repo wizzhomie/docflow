@@ -15,6 +15,12 @@ PENDING = BASE / 'data' / 'pending'
 INBOX = BASE / 'data' / 'inbox'
 INBOX_DONE = INBOX / 'processed'
 CONFIRMED = BASE / 'data' / 'confirmed.jsonl'
+# Step-by-step snapshots of one pipeline run, kept for diagnosis (see tracing.py).
+TRACES = BASE / 'data' / 'traces'
+TRACE_DOCS_KEPT = int(os.environ.get('DOCFLOW_TRACE_DOCS_KEPT', '500'))
+TRACE_MAX_CHARS = int(os.environ.get('DOCFLOW_TRACE_MAX_CHARS', '4000'))
+# 'off' turns tracing off entirely; anything else keeps it on.
+TRACE = os.environ.get('DOCFLOW_TRACE', 'on').strip().lower() not in {'off', '0', 'false', 'no'}
 
 ALLOWED = {
     '.pdf',

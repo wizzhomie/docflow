@@ -32,6 +32,13 @@ logger = logging.getLogger('docflow')
 
 FIELDS = ('number', 'date', 'supplier', 'tax_id', 'total', 'vat', 'currency')
 DEFAULT_URL = 'http://127.0.0.1:8080/v1/chat/completions'
+DEFAULT_MODEL = 'qwen/qwen3.8-27b'
+# The same pointer contract on Groq: several times faster than the local 1B model on
+# a 40-50 line document, and the timeout below is sized for the slow local one, so a
+# cloud answer never waits long enough to be cut off.
+GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions'
+GROQ_MODEL = 'qwen/qwen3.8-27b'
+TIMEOUT = float(os.environ.get('DOCFLOW_MEANING_TIMEOUT', '45'))
 KEY_FILE = Path.home() / '.config' / 'docflow' / 'models.env'
 # A long text PDF can carry hundreds of lines; the fields of an invoice are in the
 # first pages, and the prompt has a budget. The limit is documented, not silent:
@@ -83,11 +90,42 @@ def _api_key() -> str:
     return ''
 
 
-def _ask(text: str) -> dict:
-    """One request to an OpenAI-compatible endpoint; empty dict on any failure."""
-    url = os.environ.get('DOCFLOW_MEANING_URL', DEFAULT_URL)
-    model = os.environ.get('DOCFLOW_MEANING_MODEL', 'qwen/qwen3.8-27b')
+def _endpoints() -> list[tuple[str, str, str]]:
+    """Where to ask, best first, with the key that may go to that host alone.
+
+    The Groq key is never sent to the local endpoint and vice versa: a fallback that
+    reuses the first key would hand a third-party credential to another server.
+    """
+    explicit_url = os.environ.get('DOCFLOW_MEANING_URL', '').strip()
+    explicit_model = os.environ.get('DOCFLOW_MEANING_MODEL', '').strip()
+    explicit_key = os.environ.get('DOCFLOW_MEANING_KEY', '').strip()
+    if explicit_url:
+        return [(explicit_url, explicit_model or DEFAULT_MODEL, explicit_key or _api_key())]
     key = _api_key()
+    if key and _looks_like_groq(key):
+        return [
+            (GROQ_URL, explicit_model or GROQ_MODEL, key),
+            (DEFAULT_URL, DEFAULT_MODEL, explicit_key),
+        ]
+    return [(DEFAULT_URL, explicit_model or DEFAULT_MODEL, explicit_key or key)]
+
+
+def _looks_like_groq(key: str) -> bool:
+    # A Groq key is `gsk_…`; anything else (a local server token, none at all) stays
+    # on the local endpoint instead of being sent to a third party.
+    return key.startswith('gsk_')
+
+
+def _ask(text: str, tracer=None) -> dict:
+    """One request to an OpenAI-compatible endpoint; empty dict on any failure."""
+    for url, model, key in _endpoints():
+        plan = _ask_one(text, url, model, key, tracer)
+        if plan:
+            return plan
+    return {}
+
+
+def _ask_one(text: str, url: str, model: str, key: str, tracer=None) -> dict:
     lines = text.splitlines()
     shown = lines[:MAX_LINES]
     numbered = '\n'.join(
@@ -95,15 +133,28 @@ def _ask(text: str) -> dict:
     )
     if len(lines) > len(shown):
         numbered += f'\n…(показано {len(shown)} рядків із {len(lines)})'
+    prompt = PROMPT.format(lines=numbered)
     payload = {
         'model': model,
-        'messages': [{'role': 'user', 'content': PROMPT.format(lines=numbered)}],
+        'messages': [{'role': 'user', 'content': prompt}],
         'temperature': 0,
         'max_tokens': 700,
     }
+    if tracer is not None:
+        tracer.step(
+            'meaning_request',
+            inputs={
+                'model': model,
+                'url': url,
+                'lines_shown': len(shown),
+                'lines_total': len(lines),
+                'max_tokens': payload['max_tokens'],
+                'prompt': prompt,
+            },
+        )
     headers = {'Authorization': f'Bearer {key}'} if key else {}
     try:
-        response = httpx.post(url, headers=headers, json=payload, timeout=30)
+        response = httpx.post(url, headers=headers, json=payload, timeout=TIMEOUT)
         response.raise_for_status()
         content = response.json()['choices'][0]['message']['content']
     except Exception as error:  # noqa: BLE001 - the model is an optional helper, never a gate
@@ -111,7 +162,11 @@ def _ask(text: str) -> dict:
         # a throttled or unreachable model looks exactly like an answer with no
         # pointers unless the log says which one happened.
         logger.warning('meaning layer: no answer from %s (%s)', url, error)
+        if tracer is not None:
+            tracer.step('meaning_answer', error=f'no answer from {url}: {error}')
         return {}
+    if tracer is not None:
+        tracer.step('meaning_answer', outputs={'raw': content})
     match = re.search(r'\{.*\}', content, re.S)
     if not match:
         logger.warning('meaning layer: no JSON in the answer from %s', url)
@@ -171,27 +226,56 @@ def _value_for(name: str, span: str):
     return span
 
 
-def resolve(plan: dict, text: str) -> dict[str, Resolved]:
+def resolve(plan: dict, text: str, tracer=None) -> dict[str, Resolved]:
     """Keep only pointers that point at text that is really there."""
     lines = text.splitlines()
     out: dict[str, Resolved] = {}
+    dropped: list[dict] = []
     for name in FIELDS:
         pointer = (plan.get('fields') or {}).get(name)
+        if pointer is None:
+            dropped.append({'field': name, 'reason': 'not returned by the model'})
+            continue
         if not isinstance(pointer, dict):
+            dropped.append({'field': name, 'reason': 'not an object', 'pointer': pointer})
             continue
         try:
             number = int(pointer.get('line'))
         except (TypeError, ValueError):
+            dropped.append({'field': name, 'reason': 'no usable line', 'pointer': pointer})
             continue
         span = str(pointer.get('text') or '').strip()
-        if not (1 <= number <= len(lines)) or not span:
+        if not span:
+            dropped.append({'field': name, 'reason': 'empty text', 'line': number})
+            continue
+        if not (1 <= number <= len(lines)):
+            dropped.append({'field': name, 'reason': f'line {number} out of range', 'pointer': pointer})
             continue
         if span.casefold() not in lines[number - 1].casefold():
+            dropped.append({
+                'field': name,
+                'reason': 'text not found on that line',
+                'pointer': pointer,
+                'line_text': lines[number - 1],
+            })
             continue
         value = _value_for(name, span)
         if value is None or value == '':
+            dropped.append({'field': name, 'reason': 'value did not parse', 'pointer': pointer})
             continue
         out[name] = Resolved(value=value, line=number, text=span)
+    if tracer is not None:
+        tracer.step(
+            'meaning_pointers',
+            inputs={'plan': plan},
+            outputs={
+                'kept': {
+                    name: {'value': item.value, 'line': item.line, 'text': item.text}
+                    for name, item in out.items()
+                },
+                'dropped': dropped,
+            },
+        )
     return out
 
 
@@ -211,17 +295,21 @@ def _agrees(name: str, left, right) -> bool:
     return str(left).strip().casefold() == str(right).strip().casefold()
 
 
-def apply(parsed: dict, text: str, shadow: bool = False) -> dict[str, Resolved]:
+def apply(parsed: dict, text: str, shadow: bool = False, tracer=None) -> dict[str, Resolved]:
     """Merge resolved pointers into `parsed`, keeping the parser value as fallback.
 
     In shadow mode nothing is merged: the result is returned for the caller to
     record, which is how the layer can be tried on live documents without
     changing an answer.
     """
-    resolved = resolve(_ask(text), text)
+    # Called without the keyword when nothing is tracing: existing fakes of `_ask`
+    # take the text alone, and a diagnostic argument must not change that contract.
+    plan = _ask(text, tracer=tracer) if tracer is not None else _ask(text)
+    resolved = resolve(plan, text, tracer=tracer)
     if shadow:
         return resolved
     fields = parsed.setdefault('fields', {})
+    merged: list[dict] = []
     for name, item in resolved.items():
         existing = fields.get(name) or {}
         provenance = {'line': item.line, 'text': item.text, 'by': 'model-pointer'}
@@ -229,6 +317,12 @@ def apply(parsed: dict, text: str, shadow: bool = False) -> dict[str, Resolved]:
             # Two independent readers agree: keep the parser's weight and only
             # record where the value can be found.
             existing['provenance'] = provenance
+            merged.append({
+                'field': name,
+                'agreement': True,
+                'parser': existing.get('value'),
+                'pointer': item.value,
+            })
             continue
         # The model chose a different value. It is not a measured probability that
         # this one is right, so it gets the weight of the weakest anchor and is
@@ -242,4 +336,12 @@ def apply(parsed: dict, text: str, shadow: bool = False) -> dict[str, Resolved]:
             'verified': False,
             'provenance': provenance,
         }
+        merged.append({
+            'field': name,
+            'agreement': False,
+            'parser': existing.get('value'),
+            'pointer': item.value,
+        })
+    if tracer is not None:
+        tracer.step('meaning_merged', outputs={'shadow': shadow, 'fields': merged})
     return resolved
