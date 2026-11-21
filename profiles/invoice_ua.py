@@ -91,7 +91,8 @@ TITLE_RE = r'(?:Рахунок|Сч[её]т)'
 DETECT_MARKERS = [r'^\s*рахунок\b', r'^\s*сч[её]т\b', r'рахунок\s+на\s+оплату']
 
 # «Рахунок на оплату № 55»: the words between the document title and the number.
-NUMBER_CONTEXT_RE = r'(?:\s+на\s+оплату)?'
+# «Рахунок-фактура № 171» is the same document with its other usual name.
+NUMBER_CONTEXT_RE = r'(?:\s*[-–]\s*фактура)?(?:\s+на\s+оплату)?'
 
 # A «Рахунок на оплату» carries three parties and they are not the same one:
 # the supplier issues the invoice, the recipient (одержувач) receives the money,
@@ -106,7 +107,14 @@ PARTY_STATUS_PREFIXES = [r'податку\b']
 SAME_PARTY_RE = r'(?i)(той\s+самий|тот\s+же|сам\b|same)'
 
 # Grand total vs subtotal labels.
-TOTAL_LABELS = [r'(?:всього|усього)\s+до\s+сплати', r'до\s+сплати', r'всего\s+к\s+оплате']
+TOTAL_LABELS = [
+    r'(?:всього|усього)\s+до\s+сплати',
+    r'до\s+сплати',
+    # «Всього з ПДВ 11800,00» is the grand total, while «Разом без ПДВ» above it is
+    # the subtotal: without this label the subtotal wins by coming first.
+    r'(?:всього|усього)\s+з\s+пдв',
+    r'всего\s+к\s+оплате',
+]
 SUBTOTAL_LABELS = [r'ітого', r'итого', r'разом', r'усього', r'всього']
 
 # --- The profile's passport: presentation the core must not decide.

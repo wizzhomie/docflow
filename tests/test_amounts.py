@@ -115,3 +115,27 @@ def test_other_document_types_do_not_grow_payment_parties():
     parsed = extractor.parse_invoice(act, profile=profiles.get_profile('act_ua'))
     assert 'recipient' not in parsed['fields']
     assert 'payer' not in parsed['fields']
+
+
+def test_the_vat_inclusive_total_is_not_read_as_the_vat():
+    text = '\n'.join([
+        'Рахунок-фактура Ме171',
+        'від 10.04.2024р.',
+        'Постачальник: ТОВ «Продавай»',
+        'Разом без ПДВ            9833.33',
+        'ПДВ             1966.67',
+        'Всього з ПДВ           11800.00',
+    ])
+    parsed = parse(text)
+    assert parsed['fields']['total']['value'] == 11800.0
+    assert parsed['fields']['vat']['value'] == 1966.67
+
+
+def test_the_numero_sign_read_as_a_cyrillic_pair_still_gives_the_number():
+    text = '\n'.join([
+        'Рахунок-фактура Ме171',
+        'від 10.04.2024р.',
+        'Постачальник: ТОВ «Продавай»',
+        'Всього з ПДВ           11800.00',
+    ])
+    assert parse(text)['fields']['number']['value'] == '171'

@@ -451,17 +451,20 @@ def parse_invoice(
     vat_found = False
     for line in t.splitlines():
         low = line.lower()
-        if (
+        is_total_line = bool(
             re.search(rf'(?:{patterns["total_re"]})', low)
             or total is None
             and re.match(rf'\s*(?:{patterns["subtotal_re"]})\b', low)
-        ):
+        )
+        if is_total_line:
             value = _last_money(line)
             if value is None:
                 value = _glued_money(line)
             if value is not None:
                 total = value
-        if re.search(rf'(?:{patterns["vat_re"]})', low) and not vat_found:
+        # «Всього з ПДВ» carries the VAT label and the total: reading it as a VAT
+        # line makes the total its own VAT, so a total line is never a VAT line.
+        if not is_total_line and re.search(rf'(?:{patterns["vat_re"]})', low) and not vat_found:
             if re.search(patterns['vat_zero_re'], low):
                 vat = 0.0
                 vat_found = True

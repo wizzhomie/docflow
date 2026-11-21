@@ -28,7 +28,9 @@ VAT_DETAIL_RE = r'%|тому\s+числі|в\s+том\s+числе'
 
 OCR_LANGS = 'ukr+eng'
 
-NUMBER_MARKERS = [r'№', r'n[oоeе]?', r'м[оo0О]']
+# «Ме171» is tesseract's usual reading of «№ 171»: the Cyrillic «М» and «е» stand
+# in for the numero sign, so the marker list carries that pair explicitly.
+NUMBER_MARKERS = [r'№', r'n[oоeе]?', r'м[оo0О]', r'м?[eе]']
 DATE_PREFIXES = [r'від', r'от']
 
 # Order-independent label synonyms. One vocabulary for the whole market: a
