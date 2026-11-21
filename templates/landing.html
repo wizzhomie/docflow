@@ -163,7 +163,9 @@
   }
   .zone[data-stage="intake"].is-on .doc-new { opacity: 1; }
 
-  .core-wrap { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  /* The chips hang under the core instead of pushing it up, so the core, the review card,
+     the middle route and the CRM card share one horizontal axis and the wires can be straight. */
+  .core-wrap { position: relative; display: flex; flex-direction: column; align-items: center; }
   .core {
     position: relative; width: 108px; height: 108px; border-radius: 50%; display: grid; place-items: center;
     border: 1px solid rgba(124,92,255,.34);
@@ -189,7 +191,11 @@
     box-shadow: 0 0 20px rgba(124,92,255,.65);
   }
   .core-glyph::after { content: ""; position: absolute; inset: 6px; border-radius: 50%; background: #07080d; border: 2px solid rgba(255,255,255,.8); }
-  .core-chips { display: flex; flex-wrap: wrap; gap: 5px; justify-content: center; min-height: 22px; }
+  .core-chips {
+    position: absolute; top: calc(100% + 14px); left: 50%; transform: translateX(-50%);
+    width: max-content;
+    display: grid; grid-template-columns: repeat(2, auto); gap: 5px; justify-content: center;
+  }
   .core-chips span {
     font-size: .6rem; padding: 3px 8px; border-radius: 999px; opacity: 0; transform: translateY(4px);
     border: 1px solid rgba(34,211,238,.3); background: rgba(34,211,238,.08); color: #a5eef8;
@@ -262,7 +268,8 @@
   .zone[data-stage="deliver"].is-on .crm-lines > * { opacity: 1; transform: none; }
   .crm-lines b { display: block; margin-top: 6px; font-size: .73rem; }
   .crm-lines i { display: block; margin-top: 4px; font-style: normal; font-size: .63rem; color: #9fb8ad; }
-  .crm-alt { margin-top: 8px; font-size: .61rem; color: #7d8399; }
+  .crm-anchor { position: relative; }
+  .crm-alt { position: absolute; left: 0; right: 0; top: 100%; margin-top: 9px; text-align: center; font-size: .61rem; color: #7d8399; }
   .crm-alt span { color: #b9c0d4; }
 
   /* Laser: the path exists only while the run draws it, so nothing is wired up in advance. */
@@ -324,7 +331,8 @@
     .core::before { inset: -7px; }
     .core-glyph { width: 30px; height: 30px; }
     .core-wrap { flex-direction: column; align-items: flex-start; gap: 10px; }
-    .core-chips { justify-content: flex-start; }
+    .core-chips { position: static; transform: none; justify-content: flex-start; margin-top: 10px; }
+    .crm-alt { position: static; margin-top: 8px; text-align: left; }
     .review-node { flex-direction: row; text-align: left; }
     .doc-stack { gap: 7px; }
     .flow, .flow-dot { display: none; }
@@ -456,20 +464,23 @@
       <div class="zone" data-stage="deliver">
         <div class="zone-head">CRM <b>delivery</b></div>
         <div class="zone-body">
-          <div class="crm-card" id="deliver-card">
-            <div class="crm-head">Uspacy</div>
-            <div class="crm-lines" id="crm-lines">
-              <b>4 deals created</b>
-              <i>company cards · contacts linked</i>
+          <div class="crm-anchor">
+            <div class="crm-card" id="deliver-card">
+              <div class="crm-head">Uspacy</div>
+              <div class="crm-lines" id="crm-lines">
+                <b>4 deals created</b>
+                <i>company cards · contacts linked</i>
+              </div>
             </div>
+            <div class="crm-alt">or <span>Bitrix24</span>, same interface</div>
           </div>
-          <div class="crm-alt">or <span>Bitrix24</span>, same interface</div>
         </div>
+      </div>
+
       <i class="flow-dot" id="flow-dot"></i>
       <i class="flow-dot small" data-dot="0"></i>
       <i class="flow-dot small" data-dot="1"></i>
       <i class="flow-dot small" data-dot="2"></i>
-      </div>
     </div>
 
     <div class="demo-bar">
@@ -536,6 +547,10 @@ function initScene() {
   const HOLD = 1500;
   const RESET = 450;
   const IDLE = 600;
+  // The laser crosses the two blocks on the trunk (read, review) and pauses inside each:
+  // wires exist only in the gaps between blocks, never underneath them.
+  const DWELL_READ = 420;
+  const DWELL_REVIEW = 360;
   const T_PICKUP = ARRIVE;
   const T_BUS = T_PICKUP + PICKUP;
   const T_TRAVEL = T_BUS + BUS;
@@ -555,7 +570,7 @@ function initScene() {
   const parts = {
     docLeads: docEls.map(pair),
     intakeBus: pair(),
-    trunk: pair(),
+    trunk: [pair(), pair(), pair()],
     branches: chipEls.map(pair),
     mergeLeads: chipEls.map(pair),
     mergeBus: pair(),
@@ -568,7 +583,7 @@ function initScene() {
   });
   const grad = document.getElementById('flow-grad');
 
-  const geo = { stacked: false, marks: { read: .38, review: .72 } };
+  const geo = { stacked: false, trunk: { aEnd: 500, bStart: 920, bEnd: 1300, cStart: 1660, aDur: 500, bDur: 380, cDur: 440 } };
   let elapsed = 0;
   let playing = false;
   let manual = false;
@@ -625,14 +640,19 @@ function initScene() {
     const review = rect(reviewEl);
     const crm = rect(crmEl);
     const readBox = rect(readZone);
+    const reviewBox = rect(reviewZone);
     const routeBox = rect(routeZone);
     const deliverBox = rect(deliverZone);
 
+    // Wires run only in the 24px gaps between columns, on the centre line of each gap.
     const intakeBusX = readBox.l - 12;
+    const readGapX = (readBox.r + reviewBox.l) / 2;
     const forkX = routeBox.l - 12;
     const mergeBusX = deliverBox.l - 12;
-    const busY = (docs[0].t + docs[docs.length - 1].b) / 2;
     const midY = chips[1].cy;
+    const RING = 9;                       // the glowing ring sits 9px outside the core disc
+    const coreIn = core.l - RING;
+    const coreOut = core.r + RING;
 
     const set = (item, points, radius) => {
       const d = rounded(points, radius);
@@ -641,34 +661,51 @@ function initScene() {
       item.b.style.strokeDasharray = String(item.len);
       item.b.style.strokeDashoffset = String(item.len);
     };
+    // Straight when both ends are on one line, otherwise one step in the gap — right angles only.
+    const wire = (x0, y0, x1, y1, stepX) => (
+      Math.abs(y0 - y1) < 1.5
+        ? [{ x: x0, y: y0 }, { x: x1, y: y0 }]
+        : [{ x: x0, y: y0 }, { x: stepX, y: y0 }, { x: stepX, y: y1 }, { x: x1, y: y1 }]
+    );
 
     docs.forEach((doc, k) => {
       set(parts.docLeads[k], [{ x: doc.r, y: doc.cy }, { x: intakeBusX, y: doc.cy }], 0);
     });
-    set(parts.intakeBus, [{ x: intakeBusX, y: docs[0].cy }, { x: intakeBusX, y: docs[docs.length - 1].cy }], 0);
-    set(parts.trunk, [
-      { x: intakeBusX, y: busY },
-      { x: core.cx, y: core.cy },
-      { x: review.cx, y: review.cy },
-      { x: forkX, y: midY },
-    ], 10);
+    const busTop = Math.min(docs[0].cy, core.cy);
+    const busBottom = Math.max(docs[docs.length - 1].cy, core.cy);
+    set(parts.intakeBus, [{ x: intakeBusX, y: busTop }, { x: intakeBusX, y: busBottom }], 0);
+
+    // Trunk: inbox bus -> core, core -> review, review -> fork. Three separate wires.
+    set(parts.trunk[0], wire(intakeBusX, core.cy, coreIn, core.cy, intakeBusX + 6), 6);
+    set(parts.trunk[1], wire(coreOut, core.cy, review.l, review.cy, readGapX), 6);
+    set(parts.trunk[2], wire(review.r, review.cy, forkX, midY, forkX), 6);
+
     chips.forEach((chip, k) => {
-      const flat = Math.abs(chip.cy - midY) < 1;
+      const flat = Math.abs(chip.cy - midY) < 1.5;
       const points = flat
         ? [{ x: forkX, y: midY }, { x: chip.l, y: midY }]
         : [{ x: forkX, y: midY }, { x: forkX, y: chip.cy }, { x: chip.l, y: chip.cy }];
-      set(parts.branches[k], points, 8);
+      set(parts.branches[k], points, 7);
     });
     chips.forEach((chip, k) => {
       set(parts.mergeLeads[k], [{ x: chip.r, y: chip.cy }, { x: mergeBusX, y: chip.cy }], 0);
     });
     set(parts.mergeBus, [{ x: mergeBusX, y: chips[0].cy }, { x: mergeBusX, y: chips[chips.length - 1].cy }], 0);
-    set(parts.deliver, [{ x: mergeBusX, y: midY }, { x: crm.l, y: midY }], 0);
+    set(parts.deliver, wire(mergeBusX, midY, crm.l, crm.cy, mergeBusX + 6), 5);
 
-    const span = Math.max(1, forkX - intakeBusX);
-    geo.marks = {
-      read: clamp01((core.l - intakeBusX) / span),
-      review: clamp01((review.l - intakeBusX) / span),
+    // Time on each leg is proportional to its length, so the laser keeps one speed.
+    const lens = parts.trunk.map((item) => item.len);
+    const moving = TRAVEL - DWELL_READ - DWELL_REVIEW;
+    const total = Math.max(1, lens[0] + lens[1] + lens[2]);
+    const aDur = moving * lens[0] / total;
+    const bDur = moving * lens[1] / total;
+    const cDur = moving * lens[2] / total;
+    geo.trunk = {
+      aDur, bDur, cDur,
+      aEnd: aDur,
+      bStart: aDur + DWELL_READ,
+      bEnd: aDur + DWELL_READ + bDur,
+      cStart: aDur + DWELL_READ + bDur + DWELL_REVIEW,
     };
   }
 
@@ -704,13 +741,15 @@ function initScene() {
     stage(intake, true);
     const leadP = docEls.map((_, k) => phase(T_PICKUP + k * 55, 130));
     const busP = phase(T_BUS, BUS);
-    const trunkP = phase(T_TRAVEL, TRAVEL);
+    const tt = time - T_TRAVEL;
+    const g = geo.trunk;
+    const legP = [clamp01(tt / g.aDur), clamp01((tt - g.bStart) / g.bDur), clamp01((tt - g.cStart) / g.cDur)];
     const chipP = chipEls.map((_, k) => phase(T_FORK + k * BRANCH_STEP, BRANCH_DUR));
     const mergeP = phase(T_MERGE, 220);
     const deliverP = phase(T_MERGE + 120, 220);
     chipEls.forEach((el, k) => el.classList.toggle('is-hit', chipP[k] >= 1));
-    stage(readZone, trunkP >= geo.marks.read);
-    stage(reviewZone, trunkP >= geo.marks.review);
+    stage(readZone, tt >= g.aEnd);
+    stage(reviewZone, tt >= g.bEnd);
     stage(routeZone, time >= T_FORK);
     stage(deliverZone, deliverP >= 0.9);
     if (geo.stacked) {
@@ -719,14 +758,16 @@ function initScene() {
     }
     parts.docLeads.forEach((item, k) => draw(item, leadP[k]));
     draw(parts.intakeBus, busP);
-    draw(parts.trunk, trunkP);
+    parts.trunk.forEach((item, k) => draw(item, legP[k]));
     parts.branches.forEach((item, k) => draw(item, chipP[k]));
     parts.mergeLeads.forEach((item) => draw(item, mergeP));
     draw(parts.mergeBus, mergeP);
     draw(parts.deliver, deliverP);
-    // The laser rides the trunk; at the fork it splits into three heads.
-    if (trunkP > 0.02 && trunkP < 0.995) {
-      place(dots[0], parts.trunk, trunkP);
+    // The laser rides the trunk leg by leg, disappears into a block and comes out the other side;
+    // at the fork it splits into three heads.
+    const live = legP.findIndex((p) => p > 0.02 && p < 0.995);
+    if (live >= 0) {
+      place(dots[0], parts.trunk[live], legP[live]);
       dots[0].classList.add('is-live');
     } else {
       dots[0].classList.remove('is-live');
