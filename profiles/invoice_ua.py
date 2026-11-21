@@ -141,6 +141,7 @@ UI_LABELS = {
     'contact_person': 'Contact person',
     'recipient': 'Payee (одержувач)',
     'payer': 'Payer (платник)',
+    'account': 'Account (р/р)',
 }
 
 SOURCE_LABELS = {
@@ -156,4 +157,5 @@ SOURCE_LABELS = {
     'contact_person': 'Контактна особа',
     'recipient': 'Одержувач',
     'payer': 'Платник',
+    'account': 'Розрахунковий рахунок',
 }

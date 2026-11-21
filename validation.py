@@ -100,16 +100,18 @@ def validate(fields: dict, items: list | None = None, profile=None) -> dict:
     ok['phone'] = _optional(
         values.get('phone'), lambda v: bool(PHONE_DIGITS_RE.fullmatch(re.sub(r'\D', '', v)))
     )
+    # An IBAN and a national account number are different records of the same
+    # account: each is checked against its own format, and one never fills the other.
+    ok['iban'] = _optional(
+        values.get('iban'),
+        lambda v: bool(re.fullmatch(profile.IBAN_RE, re.sub(r'\s', '', v).upper())),
+    )
     account_re = getattr(profile, 'ACCOUNT_RE', None)
-
-    def _valid_account(value: str) -> bool:
-        flat = re.sub(r'\s', '', value).upper()
-        if re.fullmatch(profile.IBAN_RE, flat):
-            return True
-        # «р/р» without the UA prefix is still a real account, not a malformed IBAN.
-        return bool(account_re and re.fullmatch(account_re, flat))
-
-    ok['iban'] = _optional(values.get('iban'), _valid_account)
+    if account_re is not None:
+        ok['account'] = _optional(
+            values.get('account'),
+            lambda v: bool(re.fullmatch(account_re, re.sub(r'\s', '', v))),
+        )
 
     if items:
         parsed_sum = round(sum(item.get('amount') or 0 for item in items), 2)

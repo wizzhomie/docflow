@@ -32,6 +32,7 @@ SOURCE_FALLBACKS = {
     'contact_person': 'Contact person',
     'recipient': 'Payee block',
     'payer': 'Payer block',
+    'account': 'Settlement account',
 }
 
 
@@ -368,6 +369,8 @@ def _extract_account(text: str, profile) -> str | None:
     for line in text.splitlines():
         if not re.search(labels, line, re.I):
             continue
+        if re.search(profile.IBAN_RE, re.sub(r'\s', '', line).upper()):
+            continue
         for match in re.finditer(r'\d[\d\s]{17,}', line):
             candidate = re.sub(r'\s', '', match.group(0))
             if re.fullmatch(pattern, candidate):
@@ -517,7 +520,8 @@ def parse_invoice(
         payer = recipient
     phone = _extract_phone(t, profile)
     email = _extract_email(t)
-    iban = _extract_iban(t, profile) or _extract_account(t, profile)
+    iban = _extract_iban(t, profile)
+    account = _extract_account(t, profile) if hasattr(profile, 'ACCOUNT_RE') else None
     bank = _label_value(t, patterns['bank_labels'])
     address = _label_value(t, patterns['address_labels'])
     contact_person = _label_value(t, patterns['contact_labels'])
@@ -543,6 +547,15 @@ def parse_invoice(
         'email': _field(email, labels['email'], 0.8 if email else 0.0),
         'bank': _field(bank, labels['bank'], 0.65 if bank else 0.0),
         'iban': _field(iban, labels['iban'], 0.8 if iban else 0.0),
+        **(
+            {'account': _field(
+                account,
+                labels.get('account') or SOURCE_FALLBACKS.get('account', 'Account'),
+                0.8 if account else 0.0,
+            )}
+            if hasattr(profile, 'ACCOUNT_RE')
+            else {}
+        ),
         'contact_person': _field(contact_person, labels['contact_person'], 0.65 if contact_person else 0.0),
     }
 

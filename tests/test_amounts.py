@@ -149,15 +149,20 @@ def test_a_settlement_account_without_the_ua_prefix_is_kept():
         'Банк МійБанк, МФО 1234567',
         'Всього з ПДВ  11800.00',
     ])
-    # OCR prints «р/р» in the Latin alphabet often enough to matter.
-    assert parse(text)['fields']['iban']['value'] == '12345678901234567890'
+    # OCR prints «р/р» in the Latin alphabet often enough to matter, and the local
+    # account is its own field: it is not an IBAN and must not pretend to be one.
+    fields = parse(text)['fields']
+    assert fields['account']['value'] == '12345678901234567890'
+    assert fields['iban']['value'] is None
 
 
-def test_a_ua_iban_still_wins_over_a_short_account():
+def test_a_ua_iban_fills_the_iban_field_and_not_the_account():
     text = '\n'.join([
         'Рахунок на оплату № 171 від 10.04.2024',
         'Постачальник: ТОВ «Продавай»',
         'IBAN UA903052992990004149123456789',
         'Всього з ПДВ  11800.00',
     ])
-    assert parse(text)['fields']['iban']['value'] == 'UA903052992990004149123456789'
+    fields = parse(text)['fields']
+    assert fields['iban']['value'] == 'UA903052992990004149123456789'
+    assert fields['account']['value'] is None
