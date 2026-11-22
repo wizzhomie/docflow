@@ -125,7 +125,8 @@ def _ask(text: str, tracer=None) -> dict:
     return {}
 
 
-def _ask_one(text: str, url: str, model: str, key: str, tracer=None) -> dict:
+def build_prompt(text: str) -> str:
+    """The numbered-lines prompt, in one place: the eval must ask exactly what prod asks."""
     lines = text.splitlines()
     shown = lines[:MAX_LINES]
     numbered = '\n'.join(
@@ -133,7 +134,22 @@ def _ask_one(text: str, url: str, model: str, key: str, tracer=None) -> dict:
     )
     if len(lines) > len(shown):
         numbered += f'\n…(показано {len(shown)} рядків із {len(lines)})'
-    prompt = PROMPT.format(lines=numbered)
+    return PROMPT.format(lines=numbered)
+
+
+def parse_plan(content: str) -> dict:
+    """The first JSON object in the answer, or {} when the model did not produce one."""
+    match = re.search(r'\{.*\}', content, re.S)
+    if not match:
+        return {}
+    try:
+        return json.loads(match.group(0))
+    except json.JSONDecodeError:
+        return {}
+
+
+def _ask_one(text: str, url: str, model: str, key: str, tracer=None) -> dict:
+    prompt = build_prompt(text)
     payload = {
         'model': model,
         'messages': [{'role': 'user', 'content': prompt}],
@@ -141,13 +157,14 @@ def _ask_one(text: str, url: str, model: str, key: str, tracer=None) -> dict:
         'max_tokens': 700,
     }
     if tracer is not None:
+        total_lines = len(text.splitlines())
         tracer.step(
             'meaning_request',
             inputs={
                 'model': model,
                 'url': url,
-                'lines_shown': len(shown),
-                'lines_total': len(lines),
+                'lines_shown': min(total_lines, MAX_LINES),
+                'lines_total': total_lines,
                 'max_tokens': payload['max_tokens'],
                 'prompt': prompt,
             },
@@ -167,15 +184,10 @@ def _ask_one(text: str, url: str, model: str, key: str, tracer=None) -> dict:
         return {}
     if tracer is not None:
         tracer.step('meaning_answer', outputs={'raw': content})
-    match = re.search(r'\{.*\}', content, re.S)
-    if not match:
+    plan = parse_plan(content)
+    if not plan:
         logger.warning('meaning layer: no JSON in the answer from %s', url)
-        return {}
-    try:
-        return json.loads(match.group(0))
-    except json.JSONDecodeError:
-        logger.warning('meaning layer: unparsable JSON from %s', url)
-        return {}
+    return plan
 
 
 def parse_date(text: str) -> str | None:
