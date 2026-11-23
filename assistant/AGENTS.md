@@ -54,17 +54,12 @@ Ports: DocFlow `8765`, this assistant `8769`, its model `8080`.
   `sudo ../deploy/systemd/install.sh` and released with `sudo ../deploy/release.sh`.
 - `.github/workflows/ci.yml` mirrors lint, coverage and an API boot smoke on GitHub.
 
-## Working with the product owner
+## Working rules
 
-- Russian, informal "ты", short: 1–3 sentences first, then details.
-- No code, logs or file lists in chat; explain through consequences.
-- One question at a time, with options and a recommendation.
-- A big task starts with a 2–4 line plan and a wait for "да".
-- No installs or downloads without an explicit yes (the owner approved `llama.cpp` + one
-  model for this project; that approval covers the initial setup only).
 - Never claim "works" before a real check: the model must answer, a tool call must execute,
   the trace must be visible.
-- End a completed piece with 2–3 lines: done / verified / remaining.
+- No installs or downloads without an explicit yes (the owner approved `llama.cpp` + one
+  model for this project; that approval covers the initial setup only).
 
 ## Memory protocol
 
