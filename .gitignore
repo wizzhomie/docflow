@@ -47,3 +47,9 @@ assistant/data/
 
 # Generated synthetic corpus for the independent parser check
 data/synthetic-corpus*/
+
+# Agent instruction files are private to the machine: never committed.
+AGENTS.md
+CLAUDE.md
+AGENTS.local.md
+CLAUDE.local.md
