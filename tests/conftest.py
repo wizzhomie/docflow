@@ -36,6 +36,11 @@ SETTINGS_KNOBS = (
     'EXTRACTION_WAIT_SECONDS',
     'MEANING',
     'MANUAL_BASELINE_MINUTES',
+    'ADMIN_PASSWORD',
+    'ADMIN_SECRET',
+    'ADMIN_TTL',
+    'ADMIN_ATTEMPTS',
+    'ADMIN_ATTEMPT_WINDOW',
 )
 
 USPACY_CALLABLES = ('_patch', '_post', '_page_through', 'find_or_create_company')

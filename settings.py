@@ -84,6 +84,18 @@ MEANING = os.environ.get('DOCFLOW_MEANING', 'off').strip().lower()
 if MEANING not in {'off', 'shadow', 'on'}:
     MEANING = 'off'
 
+# The back office: the only door to the working documents, which the public demo
+# hides. Without a password (or the secret the cookie is signed with) the area is
+# switched off entirely and answers 404, the same as a page that does not exist.
+ADMIN_PASSWORD = os.environ.get('DOCFLOW_ADMIN_PASSWORD', '').strip()
+ADMIN_SECRET = os.environ.get('DOCFLOW_ADMIN_SECRET', '').strip()
+ADMIN_COOKIE = 'docflow_admin'
+ADMIN_TTL = int(os.environ.get('DOCFLOW_ADMIN_TTL', str(8 * 3600)))
+# Login attempts per client address inside one window; a password page on the
+# open internet is otherwise a guessing machine with nobody watching.
+ADMIN_ATTEMPTS = int(os.environ.get('DOCFLOW_ADMIN_ATTEMPTS', '10'))
+ADMIN_ATTEMPT_WINDOW = float(os.environ.get('DOCFLOW_ADMIN_ATTEMPT_WINDOW', '300'))
+
 FIELD_LABELS = {
     'number': 'Invoice number',
     'date': 'Date',

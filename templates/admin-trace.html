@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>DocFlow · Trace {{ID}}</title>
+<style>
+  :root{--bg:#07080d;--panel:#0e1018;--line:#232637;--text:#eceef5;--muted:#9aa0b4}
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.6 -apple-system,Segoe UI,Roboto,sans-serif;color:var(--text);background:var(--bg)}
+  .bar{display:flex;gap:12px;align-items:center;padding:14px 24px;border-bottom:1px solid var(--line)}
+  .bar b{font-size:14px}
+  .bar a{color:#a9a4ff;text-decoration:none;font-size:13px;margin-left:auto}
+  .wrap{max-width:1000px;margin:0 auto;padding:22px 24px 60px}
+  pre{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;
+    font:12.5px/1.7 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;color:#c7cbe0;margin:0}
+  p.note{color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+<div class="bar"><b>Pipeline trace · {{ID}}</b><a href="/admin">← back to the back office</a></div>
+<div class="wrap">
+  <p class="note">The steps of the last run, in order. A step with a time shows how long it took.</p>
+  <pre>{{TRACE}}</pre>
+</div>
+</body>
+</html>

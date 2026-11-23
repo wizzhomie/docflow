@@ -218,6 +218,9 @@ Everything is optional; the application starts with no CRM and no mailbox.
 | `DOCFLOW_MAX_EXTRACTIONS`, `DOCFLOW_EXTRACTION_WAIT` | concurrent extractions and how long a request waits for a slot before `503` |
 | `DOCFLOW_MAX_OCR_PAGES`, `DOCFLOW_MAX_OCR_SECONDS` | how much of a scan reaches OCR and for how long |
 | `DOCFLOW_DEFAULT_COMPANY` | the company a file-demo retry belongs to (default 1); a multi-company deployment passes the tenant with the job |
+| `DOCFLOW_ADMIN_PASSWORD`, `DOCFLOW_ADMIN_SECRET` | the back office at `/admin`: the password to sign in and the secret the cookie is signed with. Either one empty switches the area off (404) |
+| `DOCFLOW_ADMIN_TTL` | how long a back-office session lasts, in seconds (default 8 hours) |
+| `DOCFLOW_ADMIN_ATTEMPTS`, `DOCFLOW_ADMIN_ATTEMPT_WINDOW` | login attempts per address inside one window (default 10 per 5 minutes) |
 
 Secrets live only in `.env` (git-ignored). `.env.example` documents the keys with empty values.
 

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>DocFlow · Back office</title>
+<style>
+  :root{--bg:#07080d;--surface:#0e1018;--line:#232637;--text:#eceef5;--muted:#9aa0b4;--accent:#7c5cff;--accent-2:#22d3ee;--bad:#f87171}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:32px;
+    font:15px/1.55 -apple-system,Segoe UI,Roboto,sans-serif;color:var(--text);
+    background:radial-gradient(1200px 600px at 15% -10%,rgba(124,92,255,.22),transparent 60%),
+               radial-gradient(900px 500px at 95% 110%,rgba(34,211,238,.16),transparent 55%),var(--bg)}
+  .shell{width:100%;max-width:420px}
+  .brand{display:flex;align-items:center;gap:10px;margin-bottom:22px}
+  .mark{width:26px;height:26px;border-radius:50%;position:relative;
+    background:conic-gradient(from 180deg,var(--accent),var(--accent-2),#ff5c9d,var(--accent))}
+  .mark::after{content:"";position:absolute;inset:6px;border-radius:50%;background:var(--bg);border:2px solid rgba(255,255,255,.7)}
+  .brand b{font-size:17px;letter-spacing:-.01em}
+  .wrap{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:28px}
+  h1{font-size:20px;margin:0 0 6px;letter-spacing:-.01em}
+  .sub{color:var(--muted);margin:0 0 22px;font-size:14px}
+  label{display:block;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin:14px 0 5px}
+  input{font:15px inherit;padding:11px 13px;border:1px solid var(--line);border-radius:11px;width:100%;
+    background:#0b0d16;color:var(--text)}
+  input:focus{outline:none;border-color:var(--accent)}
+  button{font:15px inherit;margin-top:20px;padding:12px 18px;border:0;border-radius:999px;
+    background:var(--accent);color:#fff;width:100%;cursor:pointer}
+  button:hover{filter:brightness(1.08)}
+  .error{background:rgba(248,113,113,.12);border:1px solid rgba(248,113,113,.35);border-radius:12px;
+    padding:10px 14px;margin-bottom:16px;font-size:14px}
+  .foot{margin-top:18px;font-size:13px;color:var(--muted);text-align:center}
+  .foot a{color:#a9a4ff}
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="brand"><span class="mark"></span><b>DocFlow</b></div>
+  <div class="wrap">
+    <h1>Back office</h1>
+    <p class="sub">The working documents live here, not in the public demo.</p>
+    <div class="error" {{HIDDEN}}>{{ERROR}}</div>
+    <form method="post" action="/admin/login">
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" autofocus required>
+      <button type="submit">Sign in</button>
+    </form>
+  </div>
+  <div class="foot"><a href="/">← back to the overview</a></div>
+</div>
+</body>
+</html>
