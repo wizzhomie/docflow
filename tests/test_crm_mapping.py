@@ -1,7 +1,7 @@
-"""Mapping of a confirmed document to the CRM deal title and comment.
+"""Mapping of a confirmed document to the CRM deal title, comment and company card.
 
-`_document_title` and `_deal_comment` are pure functions of the confirmed
-fields, so these checks need no network, no live CRM and no model.
+`_document_title`, `_deal_comment` and `_supplier_details` are pure functions of
+the confirmed fields, so these checks need no network, no live CRM and no model.
 
 Run: python3 tests/test_crm_mapping.py
 """
@@ -12,7 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import profiles  # noqa: E402
-from crm import _deal_comment, _document_title  # noqa: E402
+from crm import _deal_comment, _document_title, _supplier_details  # noqa: E402
 
 
 FIELDS = {
@@ -103,3 +103,39 @@ def test_deal_comment_skips_empty_fields():
 
 def test_deal_comment_of_an_empty_document_is_only_the_origin():
     assert _deal_comment({}) == 'Imported by DocFlow.'
+
+
+def test_supplier_card_carries_every_filled_requisite():
+    card = _supplier_details(FIELDS, 'invoice_ua')
+    assert card['tax_id'] == '12345678'
+    assert card['address'] == '1 Main Street, Kyiv'
+    assert card['phone'] == '380441112233'
+    assert card['email'] == 'billing@acme.example'
+    assert card['bank'] == 'Acme Bank'
+    assert card['iban'] == 'UA123456789012345678901234567'
+
+
+def test_supplier_card_comment_uses_the_profile_labels():
+    card = _supplier_details(FIELDS, 'invoice_ua')
+    labels = profiles.comment_labels('invoice_ua')
+    assert labels['tax_id'] == 'ЄДРПОУ/ІПН'
+    assert labels['bank'] == 'Банк'
+    assert f'{labels["tax_id"]}: 12345678' in card['comment_lines']
+    assert f'{labels["bank"]}: Acme Bank' in card['comment_lines']
+
+
+def test_supplier_card_comment_has_the_iban_line():
+    card = _supplier_details(FIELDS, 'invoice_ua')
+    assert 'IBAN: UA123456789012345678901234567' in card['comment_lines']
+
+
+def test_supplier_card_skips_empty_requisites():
+    card = _supplier_details({'supplier': 'Acme', 'address': None, 'phone': None}, 'invoice_ua')
+    assert card['comment_lines'] == []
+    for key in ('tax_id', 'address', 'phone', 'email', 'bank', 'iban'):
+        assert card[key] is None
+
+
+def test_supplier_card_of_an_empty_document_has_no_comment():
+    card = _supplier_details({})
+    assert card['comment_lines'] == []
