@@ -18,6 +18,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import psycopg2  # noqa: E402
+import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 import app  # noqa: E402
@@ -35,6 +36,24 @@ try:
         POSTGRES_AVAILABLE = True
 except psycopg2.Error:
     POSTGRES_AVAILABLE = False
+
+TEST_KIND = jobqueue.TEST_KIND_PREFIX + 'crm.deal.push'
+"""The suite's own name for the CRM send, so the demo's worker leaves these jobs alone."""
+
+
+@pytest.fixture(autouse=True)
+def suite_jobs(monkeypatch):
+    """Queue work under the suite's kind, so the live worker never takes a test's job.
+
+    These checks run against the demo database, where `docflow-worker` claims real CRM jobs
+    every two seconds: a confirmation's job would be sent by the running demo before the
+    test could look at it, and `test_a_job_whose_worker_died_goes_back_to_the_queue` would
+    read `done` where it expects `queued` — roughly one full run in three. The product has
+    its own switch for this: a long-running worker skips `jobqueue.TEST_KIND_PREFIX`.
+    The kind is patched on the module the confirm path reads at call time, so the test
+    still checks that a confirmation queues the kind the outbox declares.
+    """
+    monkeypatch.setattr(crm_outbox, 'KIND', TEST_KIND)
 
 
 def _person() -> dict:
