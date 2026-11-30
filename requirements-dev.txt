@@ -7,3 +7,6 @@ ruff==0.17.5
 # One runner for the whole suite, with the coverage gate CI enforces.
 pytest==9.2.0
 pytest-cov==7.1.0
+# Two workers instead of one: the suite is I/O bound (SQLite, temp files, subprocesses),
+# and the same 304 tests take 79 s instead of 135 s on this two-core box.
+pytest-xdist==3.8.0
