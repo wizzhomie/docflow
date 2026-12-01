@@ -1,0 +1,44 @@
+# The architecture of the DocFlow assistant, as written for Pantheon's Aurelius contour.
+#
+# Written by hand from the module layout on 2026-11-24; the check below is what decides
+# whether the code agrees. Layers are highest first: a layer may import the ones below it.
+
+schema_version = 1
+
+[project]
+root_packages = ["docflow_operator"]
+
+[architecture]
+baseline = """\
+Nine modules in one package: a FastAPI server, the agent loop around the local model, the
+intent detector, the fallback answers, the tools, and the DocFlow client they all use.
+"""
+target = """\
+The server on top; the agent below it; the readers (intent, fallback, knowledge) below the
+agent; the tools under the readers; the DocFlow client at the bottom with configuration. No
+module reaches upward.
+"""
+
+[[layer]]
+name = "the HTTP surface"
+modules = ["docflow_operator.server"]
+
+[[layer]]
+name = "the agent loop"
+modules = ["docflow_operator.agent"]
+
+[[layer]]
+name = "readers: intent, fallback, knowledge"
+modules = ["docflow_operator.fallback : docflow_operator.intent : docflow_operator.knowledge"]
+
+[[layer]]
+name = "tools the model may call"
+modules = ["docflow_operator.tools"]
+
+[[layer]]
+name = "the DocFlow client"
+modules = ["docflow_operator.docflow"]
+
+[[layer]]
+name = "configuration and limits"
+modules = ["docflow_operator.config : docflow_operator.limits"]

@@ -1,0 +1,107 @@
+# Что DocFlow объявляет о себе: сущности и связи, которые человек готов защищать на ревью.
+#
+# Это не код и не документация. Код говорит, как модули устроены; документы — что о них
+# думают. Этот файл говорит, что считать одной вещью и как эти вещи связаны, чтобы вопрос
+# «что заденет это изменение» решался связями, а не чтением текста.
+#
+# Объявленное — намерение, а не факт: оно обязывает после того, как владелец принял раму
+# (подпись с дайджестом файла). Устаревает оно само: правка файла делает связям пометку
+# «устарело» при следующей сборке. Сборка — `pantheon know build docflow`, чтение —
+# `pantheon know status`, `brief`, `impact`.
+#
+# Словарь сущностей: module, component, requirement, decision, check.
+# Словарь связей: part_of, depends_on, checked_by, implements, constrains, covered_by,
+# changed_by, defined_in, described_in, supersedes, contradicts, lacks.
+
+schema_version = 1
+
+[project]
+name = "docflow"
+
+# --- компоненты: то, что в проекте уже называют частью системы ---
+
+[[entity]]
+id = "document-core"
+kind = "component"
+title = "Ядро документа: извлечение, валидация, маршрутизация"
+paths = ["extractor.py", "validation.py", "routing.py", "meaning.py", "intake.py", "profiles/**"]
+
+[[entity]]
+id = "crm-layer"
+kind = "component"
+title = "Клиенты CRM под ядром, за одним интерфейсом"
+paths = ["crm.py", "crm_outbox.py", "uspacy.py", "connectors/**"]
+
+[[entity]]
+id = "web"
+kind = "component"
+title = "HTTP над ядром: страницы, приём документов, отчёты"
+paths = ["app.py", "admin.py", "webutil.py", "routes/**", "templates/**", "static/**"]
+
+[[entity]]
+id = "storage"
+kind = "component"
+title = "Хранилище: документы, очередь, база, метрики"
+paths = ["db.py", "docstore.py", "jobqueue.py", "metrics.py", "observability.py", "tracing.py"]
+
+[[entity]]
+id = "assistant"
+kind = "component"
+title = "Ассистент рядом с продуктом, не часть его ядра"
+paths = ["assistant/**"]
+
+# --- модули, у которых есть отдельное имя в разговоре о продукте ---
+
+[[entity]]
+id = "routing"
+kind = "module"
+title = "Маршрутизация документа"
+paths = ["routing.py"]
+
+[[entity]]
+id = "extractor"
+kind = "module"
+title = "Извлечение полей из документа"
+paths = ["extractor.py"]
+
+[[entity]]
+id = "validation"
+kind = "module"
+title = "Валидация извлечённых полей"
+paths = ["validation.py"]
+
+# --- связи ---
+
+[[relation]]
+type = "part_of"
+from = "routing"
+to = "document-core"
+note = "маршрутизация — часть детерминированного ядра, а не отдельный сервис"
+
+[[relation]]
+type = "part_of"
+from = "extractor"
+to = "document-core"
+
+[[relation]]
+type = "part_of"
+from = "validation"
+to = "document-core"
+
+[[relation]]
+type = "implements"
+from = "document-core"
+to = "R1"
+note = "R1: формальные правила решает детерминированный код, модель не создаёт значение"
+
+[[relation]]
+type = "implements"
+from = "validation"
+to = "R2"
+note = "R2: уверенная ошибка хуже пропуска — сомнительное значение остаётся человеку"
+
+[[relation]]
+type = "implements"
+from = "assistant"
+to = "R3"
+note = "R3: ассистент не подтверждает документы и не двигает деньги"
