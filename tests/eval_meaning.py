@@ -76,8 +76,10 @@ from extractor import parse_invoice, parse_items  # noqa: E402
 CASES = Path(__file__).with_name("document_cases.json")
 CASSETTE = Path(__file__).with_name("meaning_cassette.jsonl")
 OUT = ROOT / ".run" / "meaning"
-MODEL = meaning.GROQ_MODEL
-BASE_URL = meaning.GROQ_URL.removesuffix("/chat/completions")
+BASE_URL = os.environ.get(
+    "MEANING_EVAL_BASE_URL", "https://api.groq.com/openai/v1"
+).removesuffix("/chat/completions")
+MODEL = os.environ.get("MEANING_EVAL_MODEL", "qwen/qwen3.8-27b")
 MAX_TOKENS = 700
 PRICING = Pricing()  # Groq's demo key is on the provider's free tier; the report says so
 
@@ -214,12 +216,14 @@ PRESET = Preset(
 )
 
 
-def _answer_for(plan: dict, text: str, parsed: dict) -> MeaningAnswer:
+def _answer_for(
+    plan: dict, text: str, parsed: dict, asked: list[str] | None = None
+) -> MeaningAnswer:
     """Resolve the pointers and merge them the way production does, for scoring."""
-    resolved = meaning.resolve(plan, text)
+    resolved = meaning.resolve(plan, text, fields=asked)
     raw_fields = (plan.get("fields") or {}) if isinstance(plan, dict) else {}
     pointers: dict[str, Pointer | None] = {}
-    for name in meaning.FIELDS:
+    for name in asked or meaning.FIELDS:
         item = raw_fields.get(name)
         pointers[name] = (
             Pointer(line=int(item["line"]), text=str(item["text"]))
@@ -248,18 +252,24 @@ def make_agent(llm) -> object:
 
     async def extract(case: Case, feedback: object = None) -> AgentReply:
         text = str(case.payload)
+        parsed = parse_invoice(text, items=parse_items(text))
+        request = meaning.build_request(text, meaning.gaps(parsed))
+        schema = request["response_format"]["json_schema"]["schema"]
         response = await llm.complete(
             LLMRequest(
-                model=MODEL,
-                messages=[Message(role="user", content=meaning.build_prompt(text))],
-                temperature=0.0,
-                max_tokens=MAX_TOKENS,
+                model=request["model"],
+                messages=[
+                    Message(role="user", content=request["messages"][0]["content"])
+                ],
+                temperature=float(request["temperature"]),
+                max_tokens=int(request["max_tokens"]),
+                response_schema=schema,
             )
         )
         plan = meaning.parse_plan(response.text)
-        parsed = parse_invoice(text, items=parse_items(text))
+        asked = meaning.gaps(parsed)
         return AgentReply(
-            attempt=_answer_for(plan, text, parsed),
+            attempt=_answer_for(plan, text, parsed, asked),
             usages=(usage_of(response, PRICING),),
         )
 
@@ -289,7 +299,7 @@ def build_llm(record: bool, replay: bool):
         model=MODEL,
         base_url=BASE_URL,
         api_key=key,
-        structured_output="none",
+        structured_output="json_schema",
         timeout_s=120.0,
     )
     if record:

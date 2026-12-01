@@ -41,6 +41,11 @@ SETTINGS_KNOBS = (
     'ADMIN_TTL',
     'ADMIN_ATTEMPTS',
     'ADMIN_ATTEMPT_WINDOW',
+    # The machine door: a suite that issues keys or restores the switch must not
+    # leave either behind for the next file.
+    'API_ENABLED',
+    'API_KEYS',
+    'API_EXTERNAL_IDS',
 )
 
 USPACY_CALLABLES = ('_patch', '_post', '_page_through', 'find_or_create_company')

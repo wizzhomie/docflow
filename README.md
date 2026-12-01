@@ -13,7 +13,10 @@ only probabilistic step — deciding what a human still needs to check — is su
 the review queue instead of being hidden behind a model. The one place a model may
 speak is the **meaning layer**: it names the line a value is printed on, and the code
 copies that text. The model never produces the value, and the layer is optional — with
-it off, the same pipeline runs on rules alone.
+it off, the same pipeline runs on rules alone. The model that does the pointing is not
+rented: it is a Qwen3-1.7B fine-tuned for this task on a 6 GB consumer GPU and served
+locally by `llama.cpp` — corpus, training script, A/B numbers and the runs that failed are
+in [`finetune/`](finetune/README.md).
 
 **Public demo.** The demonstration instance runs at <https://docflow.website> on sample
 documents only. Its API is
@@ -31,6 +34,14 @@ repository and run it locally for that.
   profile registry (invoice, act of completed work, delivery note); the profile supplies
   the anchors, value formats and field labels the reviewer sees. `pdftotext` first, OCR
   only as a fallback for scans.
+- **Three parties on a payment form, not one**: a «Рахунок на оплату» names the supplier
+  that issued it, the recipient (одержувач) that receives the money and the payer
+  (платник) that pays it, and on a payment form the payee can be a ФОП while the invoice
+  came from a ТОВ. The invoice profile carries the labels the reviewer sees and the record
+  keeps `recipient` and `payer` as fields of their own, next to the settlement account
+  (`р/р`) that a form prints without the `UA` prefix. A party is read only where its label
+  opens the line and a colon or a column gap follows, so «Платник податку на прибуток…» is
+  not a payer, and «Платник: той самий» copies the party above instead of a phrase.
 - **Deterministic validation**: amount = sum of items, VAT ≈ 20/120 of the total, tax-ID
   and IBAN formats, phone/e-mail shape. A failed invariant lowers confidence and puts the
   document in front of a human — it never "fixes" a value silently.
@@ -39,6 +50,11 @@ repository and run it locally for that.
   destination and its reason are stored with the record and written into the CRM comment.
 - **One CRM interface, two connectors**: Uspacy (verified against a live account) and
   Bitrix24 (incoming webhook, verified against a local fake of the REST protocol).
+- **A machine API for the platform around it**: a keyed, versioned door (`/api/v1`) —
+  upload, read the fields with the confidence they were read with, poll the queue, and
+  confirm through the same invariants the review form enforces. A key carries the
+  scopes it may use, and the record names the key that approved a document. The
+  contract is in [docs/api.md](docs/api.md).
 - **Duplicate protection on two levels**: local history (number + supplier + date) and a
   client-side match against the CRM.
 - **History, impact report and CSV export**: auto-pass rate, review time, saved minutes,
@@ -82,9 +98,12 @@ flowchart LR
 ```
 
 The pipeline is fixed and testable: every stage has one responsibility and one output
-shape, so a defect belongs to exactly one stage. The human is a stage, not an exception
-handler: the review form shows per-field confidence and tripped invariants, and the
-confirmation is the only moment a document can reach the CRM.
+shape, so a defect belongs to exactly one stage. It is also recorded: `tracing.py` writes
+one trace per document — each step's inputs and outputs, the model request and its raw
+answer, every pointer kept or dropped with the reason, the invariants — so "where did this
+number come from" is a file to read rather than a guess. The human is a stage, not an
+exception handler: the review form shows per-field confidence and tripped invariants, and
+the confirmation is the only moment a document can reach the CRM.
 
 ### What makes it serve more than one company at a time
 
@@ -123,6 +142,34 @@ tenants through one pooled connection and checks that the second sees nothing.
 - **A new document type is data, not a branch.** Profiles carry anchors, totals wording,
   value formats and labels; the parser and the CRM connectors stay unchanged. Three types
   ship today: a Ukrainian invoice, an act of completed work and a delivery note.
+
+## The pointer model, and the fine-tune behind it
+
+The meaning layer asks a model one narrow question: on which line is this value printed?
+That model is trained here, not rented — a **QLoRA fine-tune of Qwen3-1.7B**, 4-bit, on
+one 6 GB consumer GPU (peak 4.21 GB), 238 synthetic documents, one epoch, a 66 MB adapter
+that `llama.cpp` serves on CPU. No provider, no key, no document leaving the machine.
+
+| measured through the real intake path | rules | rules + layer |
+| --- | ---: | ---: |
+| 12 real invoices (ProZorro), 84 fields | 64 | **74** |
+| `vat` on the same 12 | 2/12 | **9/12** |
+| `total` on the same 12 | 4/12 | **6/12** |
+| held-out synthetic, 30 documents, 210 fields | 178 | **207** |
+
+Two notes keep that table honest. The rules column is measured *after* two parser defects
+this experiment exposed were fixed, so the layer's own contribution is the money columns,
+not everything above it. And 84 fields is a sample: the decision was made on a class of
+error, not on a decimal point — the rules were **confidently** wrong on VAT in 11 of the
+30 synthetic documents, and that is how a wrong amount reaches a CRM unnoticed.
+
+The cost is real too: 10.9 s median per document on the two cores of the target VM,
+5.6–5.9 tokens/s of generation, 154 s for the first request after a cold start. That is
+why the model step runs *after* the response instead of inside it, and why the model is
+asked only about the fields the rules could not vouch for. The corpus generator, the
+training script, the A/B harness and the numbers as files live in
+[`finetune/`](finetune/README.md), together with the run that was thrown away because
+narrow fine-tuning cost the model its output format.
 
 ## Handling dirty data
 
@@ -170,7 +217,12 @@ the failure classes above testable.
 ## Seeing it work
 
 The workspace is one screen: the document on the left, extracted fields with per-field
-confidence on the right, and the review queue below it.
+confidence on the right, and the review queue below it. Once a document is loaded it owns
+the panel — the drop zone and the sample chips step aside and «New document» brings them
+back, because a form on top of a loaded document is a second, competing focus. What the
+public demo hides (every upload, whoever made it, and one document's whole pipeline trace)
+is behind the password-guarded back office at `/admin`; with `DOCFLOW_ADMIN_PASSWORD` or
+`DOCFLOW_ADMIN_SECRET` empty the area is off and answers `404`.
 
 ![Review workspace](docs/screenshots/workspace.webp)
 
@@ -218,18 +270,47 @@ Everything is optional; the application starts with no CRM and no mailbox.
 | `DOCFLOW_MAX_EXTRACTIONS`, `DOCFLOW_EXTRACTION_WAIT` | concurrent extractions and how long a request waits for a slot before `503` |
 | `DOCFLOW_MAX_OCR_PAGES`, `DOCFLOW_MAX_OCR_SECONDS` | how much of a scan reaches OCR and for how long |
 | `DOCFLOW_DEFAULT_COMPANY` | the company a file-demo retry belongs to (default 1); a multi-company deployment passes the tenant with the job |
+| `DOCFLOW_API` | `on` (default) or `off` — `off` switches the machine API off and its routes answer `404` |
 | `DOCFLOW_ADMIN_PASSWORD`, `DOCFLOW_ADMIN_SECRET` | the back office at `/admin`: the password to sign in and the secret the cookie is signed with. Either one empty switches the area off (404) |
 | `DOCFLOW_ADMIN_TTL` | how long a back-office session lasts, in seconds (default 8 hours) |
 | `DOCFLOW_ADMIN_ATTEMPTS`, `DOCFLOW_ADMIN_ATTEMPT_WINDOW` | login attempts per address inside one window (default 10 per 5 minutes) |
+| `DOCFLOW_TRACE` | `on` (default) or `off` — whether one pipeline run leaves a step-by-step trace in `data/traces/`; `DOCFLOW_TRACE_DOCS_KEPT` (500) and `DOCFLOW_TRACE_MAX_CHARS` (4000) bound what it keeps |
 
 Secrets live only in `.env` (git-ignored). `.env.example` documents the keys with empty values.
+
+## The machine API
+
+`/api/v1` is how the platform that owns a document flow talks to DocFlow without a
+browser: an integration holds a key instead of a session cookie, and calls the same
+pipeline the review form calls.
+
+```bash
+python3 tools/api_key.py issue --label "Platform ERP" --scopes documents:write,documents:read
+curl -s -X POST http://127.0.0.1:8765/api/v1/documents \
+  -H "Authorization: Bearer dfk_..." -F "file=@invoice.pdf" -F "external_id=ERP-1"
+```
+
+The answer carries the fields, the confidence each one was read with, the issues the
+rules raised, and the route — not a sentence. `external_id` makes a retried upload the
+same document instead of a second one in the queue. A key issued with
+`documents:confirm` can record the approval the platform's own reviewer made; that
+confirmation runs the form's invariants (a bad tax id is `422`, not a stored value) and
+the record says `confirmed_by: "api:<key id>"`, so the approval is attributable and
+appears in the impact report like any other. A key issued for a company writes through
+that company's PostgreSQL tenant and needs the database; a key without a company works
+on the file store, where the key is the tenant.
+
+There is no webhook: an integration polls `GET /api/v1/documents?status=confirmed`,
+because a notification that can be lost would not remove the poll anyway. The full
+contract — scopes, every endpoint with examples, error table, what is deliberately
+missing — is [docs/api.md](docs/api.md).
 
 ## Verification
 
 The deterministic suite runs without network, credentials or a real CRM:
 
 ```bash
-python3 tests/run_eval.py            # 13 labelled fixtures, 104/104 checks, 0 confident errors
+python3 tests/run_eval.py            # 14 labelled fixtures, 113/113 checks, 0 confident errors
 python3 tests/run_eval_split.py      # real vs synthetic split
 pytest -q --cov --cov-fail-under=68  # the whole suite in one process, with the coverage gate
 ruff check .                         # the lint CI runs (pip install -r requirements-dev.txt)
@@ -245,7 +326,7 @@ incident: a request that becomes a path and a document that becomes markup. CI r
 suites with the coverage gate, the lint, and a Docker build on every push to `main`, on
 pull requests and on manual dispatch.
 
-What the number means, because it is easy to read it as more than it is: 104 checks over 13
+What the number means, because it is easy to read it as more than it is: 113 checks over 14
 fixtures is a regression baseline, not evidence of generalisation. The fixtures were used
 while the parser was being written, so the score says "nothing that worked broke", not "this
 reads any invoice". Measuring on documents the parser has never seen is the honest next step
@@ -426,6 +507,13 @@ the attempt count and the last error stay on the row.
   protocol, tagged with the request id. Without the variable the SDK is not installed and
   the demo runs unchanged. `GET /api/demo/error` raises a deliberate exception so the whole
   path — log line, response id, tracker entry — can be seen in one minute.
+- **Per-document trace.** `data/traces/<id>/` keeps one document's run as it happened: the
+  extraction, both parses, the meaning-layer request and its raw answer (or the hand-off
+  when the layer runs after the response), every pointer kept or dropped with its reason,
+  the invariants and the write. `DOCFLOW_TRACE=off` switches it
+  off; `DOCFLOW_TRACE_DOCS_KEPT` (500) and `DOCFLOW_TRACE_MAX_CHARS` (4000) bound what it
+  costs. The back office at `/admin` shows it next to the queue, and `python3 tools/trace.py`
+  prints it in a terminal.
 - **GlitchTip itself** runs next to the demo in Docker (`deploy/glitchtip/compose.yaml`):
   three containers, about 250 MB of RAM, bound to loopback or a tailnet address, never to
   the open internet.
@@ -457,14 +545,18 @@ demo door, not a security boundary — real documents belong on a private instal
   label found exactly, `0.85` for an OCR variant, `0.6` for a fallback), not a calibrated
   probability of being right. The human review, not the number, is the safety net — and a
   validated contradiction still halves the weight of the total and the VAT;
-- the meaning layer is measured on a 45-document synthetic corpus, not on real client
-  documents: with `qwen3.8-27b` over Groq it read the number, date and tax id 45/45, the
-  supplier and total 44/45, and the two remaining misses were OCR damage in a scan. The
-  corpus is generated, so this is a robustness result, not a claim of real-world accuracy;
-- a model call sits in the upload path when the layer is on, and its latency is someone
-  else's: the free tier throttles, so the demo's pointers can take a second or two (and
-  minute-scale under a rate limit), while a model outage falls back to the rules and
-  writes the reason to the log;
+- the meaning layer is measured on two corpora, and neither is a client's documents: a
+  30-document held-out synthetic corpus (205 of 210 fields against 172 for the rules
+  alone) and 12 real invoices published by ProZorro, 84 fields, where the whole pipeline
+  went from 64 to 74 correct fields. Both sets are small — a difference of one or two
+  fields is noise — so this is a direction, not a percentage, and a real client's
+  documents would need their own measurement before anyone quotes a number;
+- when the layer is on, the model step runs *after* the response, not inside it: the
+  upload is answered with the rules' values, and the pointers land in the record a few
+  seconds later (`intake.finish_meaning`). A slow or rate-limited provider therefore
+  stretches nobody's request, and a failed step leaves the rules' answer standing with the
+  reason in the log. That was not always so: while the call sat in the upload path, a
+  model was a second — or a minute under a rate limit — of someone's wait;
 - a pointer is not trusted because it is a pointer: after the layer changes a field, the
   invariants run again over the result, a value the model chose gets the weight of the
   weakest anchor (not a made-up 0.97), is marked `verified: false` and carries a
@@ -508,8 +600,10 @@ DocFlow. Tests and the widget contract live next to it (`cd assistant && ./scrip
 
 ```text
 app.py             the application object: startup work, mounted routers
-routes/            one module per audience: pages, documents, intake, reports, ops
+routes/            one module per audience: pages, documents, intake, reports, ops, api v1, admin
 settings.py        every knob in one place: paths, limits, demo switch
+tracing.py         the per-document pipeline trace: every step, kept for diagnosis
+admin.py           the password-guarded back office: the queue and one document's trace
 docstore.py        the standalone file store: pending snapshots, confirmed history
 intake.py          upload → pending document, folder watcher, mailbox poller
 crm.py             document-to-CRM mapping, duplicate suppression, deal creation
@@ -520,12 +614,15 @@ profiles/          document-type profiles, market facts and the detection regist
 connectors/        CRM connectors behind one interface (Uspacy, Bitrix24)
 routing.py         deterministic destination policy
 validation.py      deterministic field invariants
+apikeys.py         keys for machine clients: digests at rest, scopes per action
 uspacy*.py         Uspacy authentication, client-side matching, deal creation
 templates/         showcase page (/) and review workspace (/app)
 assistant/         the assistant service, its model contract, tools, tests and widget
 deploy/            systemd units, release script, backups, healthcheck, logrotate, fail2ban
 tests/             deterministic suites and labelled fixtures
-docs/              architecture, walkthrough, process map, design system
+finetune/          the pointer model: corpus generator, QLoRA training, A/B harness, results
+tools/             keys for the API, sample generators, the migration runner, the trace reader
+docs/              architecture, walkthrough, process map, design system, the API contract
 sql/               PostgreSQL schema of the practice database
 ```
 
@@ -535,4 +632,5 @@ sql/               PostgreSQL schema of the practice database
   [`docs/process-map.md`](docs/process-map.md) · design system:
   [`docs/design-system.md`](docs/design-system.md) · case-study structure:
   [`docs/case-study.md`](docs/case-study.md).
-- The assistant's own notes: [`assistant/README.md`](assistant/README.md).
+- The assistant's own notes: [`assistant/README.md`](assistant/README.md) · the pointer
+  model's: [`finetune/README.md`](finetune/README.md).

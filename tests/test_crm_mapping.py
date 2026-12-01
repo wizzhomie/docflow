@@ -14,7 +14,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import profiles  # noqa: E402
 from crm import _deal_comment, _document_title, _supplier_details  # noqa: E402
 
-
 FIELDS = {
     'number': '42',
     'supplier': 'Acme',
