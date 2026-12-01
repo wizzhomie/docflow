@@ -28,10 +28,6 @@ FIELDS = ('number', 'date', 'supplier', 'tax_id', 'total', 'vat', 'currency')
 MIN_SCAN_FIELDS = 4
 
 
-def numbered(text: str) -> str:
-    return '\n'.join(f'{index}\t{line}' for index, line in enumerate(text.splitlines(), 1))
-
-
 def plan(pointers: dict) -> dict:
     fields = {}
     for name in FIELDS:
@@ -81,9 +77,10 @@ def main() -> int:
                  if scan.get('fields', 0) >= MIN_SCAN_FIELDS}
 
     def record(text: str, pointers: dict) -> dict:
-        # Exactly the prompt the layer builds at inference, `Поля:` line included:
-        # a marker that drifts from the runtime is worse than none.
-        prompt = meaning.PROMPT.format(fields=', '.join(FIELDS), lines=numbered(text))
+        # The runtime's own function, not a copy of what it is believed to do: this is
+        # also where the line budget and the "shown N of M lines" note come from, so a
+        # long document trains on the prompt it would be asked with.
+        prompt = meaning.build_prompt(text)
         return {'messages': [
             {'role': 'user', 'content': prompt},
             {'role': 'assistant', 'content': json.dumps(plan(pointers), ensure_ascii=False,
