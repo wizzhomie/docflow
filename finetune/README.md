@@ -101,15 +101,21 @@ queue cannot catch — a plausible number with a high weight. The layer answered
 `vat` lines correctly and left three `total` fields wrong, all flagged, none confident.
 
 Real Ukrainian invoices published by ProZorro, 12 documents, 84 fields, never in
-training:
+training (re-measured 2026-12-01; the 22.11 run read 64 → 74 before the parser learned the
+payment form):
 
 | | rules | rules + layer |
 | --- | ---: | ---: |
-| correct fields | 64 | **74** |
+| correct fields | 65 | **76** |
 | `date` | 12/12 | 12/12 |
 | `vat` | 2/12 | **9/12** |
-| `total` | 4/12 | **6/12** |
+| `total` | 4/12 | **7/12** |
 | median time per document, warm | — | **10.9 s** |
+
+Scoring note, because it changes the rules column by ten fields: an invoice prints the
+eight-digit ЄДРПОУ and the twelve-digit ІПН side by side, and either identifies the party.
+The corpus manifest carries the second as `tax_id_alt`, and `check()` accepts either form;
+a reading that matches neither is still wrong.
 
 Two caveats belong here rather than in a footnote. The rules row is measured *after* two
 parser defects found by this experiment were fixed (worded dates, a supplier tax id that

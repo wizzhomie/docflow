@@ -152,9 +152,9 @@ that `llama.cpp` serves on CPU. No provider, no key, no document leaving the mac
 
 | measured through the real intake path | rules | rules + layer |
 | --- | ---: | ---: |
-| 12 real invoices (ProZorro), 84 fields | 64 | **74** |
+| 12 real invoices (ProZorro), 84 fields | 65 | **76** |
 | `vat` on the same 12 | 2/12 | **9/12** |
-| `total` on the same 12 | 4/12 | **6/12** |
+| `total` on the same 12 | 4/12 | **7/12** |
 | held-out synthetic, 30 documents, 210 fields | 178 | **207** |
 
 Two notes keep that table honest. The rules column is measured *after* two parser defects
@@ -163,11 +163,18 @@ not everything above it. And 84 fields is a sample: the decision was made on a c
 error, not on a decimal point — the rules were **confidently** wrong on VAT in 11 of the
 30 synthetic documents, and that is how a wrong amount reaches a CRM unnoticed.
 
-A third note points the other way. On the repository's own 13 labelled fixtures the layer
+A third note points the other way. On the repository's own labelled fixtures the layer
 changes no answer at all, and [`docs/meaning-qa.md`](docs/meaning-qa.md) says so: those
 documents are clean, so the fields the model is asked about are the ones the rules happen
 to read correctly. The gain above exists on real invoices; a fixture set built by the same
 person who wrote the rules is the wrong place to look for it.
+
+The real-invoice row is re-measured on every change of the parser, most recently
+2026-12-01: it was 64 → 74 on 22.11 and the rules have learned to read the payment form
+since. One scoring rule belongs with the number: a Ukrainian invoice prints the eight-digit
+ЄДРПОУ and the twelve-digit ІПН side by side, the corpus manifest carries the second as
+`tax_id_alt`, and the harness accepts either — a reading that matches neither is still
+wrong.
 
 The cost is real too: 10.9 s median per document on the two cores of the target VM,
 5.6–5.9 tokens/s of generation, 154 s for the first request after a cold start. That is

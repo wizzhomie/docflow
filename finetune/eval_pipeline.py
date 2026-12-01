@@ -52,7 +52,7 @@ def same_supplier(got, want) -> bool:
     return len(left & right) / len(left | right) >= 0.6
 
 
-def check(name: str, got, want, tolerant: bool = False) -> bool:
+def check(name: str, got, want, tolerant: bool = False, alternatives=()) -> bool:
     if got is None or got == '':
         return False
     if name in ('total', 'vat'):
@@ -61,7 +61,13 @@ def check(name: str, got, want, tolerant: bool = False) -> bool:
         except (TypeError, ValueError):
             return False
     if name == 'tax_id':
-        return re.sub(r'\D', '', str(got)) == re.sub(r'\D', '', str(want))
+        # A Ukrainian invoice prints the eight-digit ЄДРПОУ and the twelve-digit ІПН side
+        # by side, and either of them identifies the party. The manifest carries the
+        # second as `tax_id_alt`; scoring only one of them would report a correct reading
+        # as a confident error ten documents out of twelve.
+        digits = re.sub(r'\D', '', str(got))
+        accepted = [want, *alternatives]
+        return any(re.sub(r'\D', '', str(value)) == digits for value in accepted if value)
     if name == 'date':
         return str(got).strip() == str(want).strip()
     if tolerant and name == 'supplier':
@@ -83,7 +89,8 @@ def run(mode: str, corpus: Path, manifest: list[dict], tolerant: bool = False) -
             field = fields.get(name) or {}
             value = field.get('value')
             confidence = field.get('confidence') or 0
-            ok = check(name, value, entry['expected'].get(name), tolerant)
+            ok = check(name, value, entry['expected'].get(name), tolerant,
+                       [entry['expected'].get(f'{name}_alt')])
             if value is None or value == '':
                 summary[name]['missing'] += 1
             elif ok:
