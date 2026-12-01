@@ -39,10 +39,6 @@ def records(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text(encoding='utf-8').splitlines() if line]
 
 
-def numbered(text: str) -> str:
-    return '\n'.join(f'{index}\t{line}' for index, line in enumerate(text.splitlines(), 1))
-
-
 @pytest.fixture(scope='module')
 def corpus(tmp_path_factory) -> Path:
     out = tmp_path_factory.mktemp('corpus')
@@ -71,8 +67,9 @@ def test_the_prompt_is_the_one_the_runtime_sends(corpus, training):
                        for record in records(training / f'{name}.jsonl'))
     for path in sorted(corpus.glob('*.txt')):
         text = path.read_text(encoding='utf-8')
-        expected = meaning.PROMPT.format(fields=', '.join(FIELDS), lines=numbered(text))
-        assert expected in prompts, f'{path.name} is in no training split'
+        # build_prompt is what `meaning._ask` sends, line budget included; asserting
+        # against it is the strongest form of "the training set asks what production asks".
+        assert meaning.build_prompt(text) in prompts, f'{path.name} is in no training split'
 
 
 def test_every_answer_carries_every_field(training):
