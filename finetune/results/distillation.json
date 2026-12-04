@@ -27,15 +27,15 @@
  },
  "ab": {
   "fit_12_invoices": {
-   "runner": "eval_pipeline_perdoc.py on the Vulkan build",
+   "runner": "eval_pipeline_perdoc.py, whose imported harness copy still scores tax_id strictly",
    "shipped": {"off": 51, "on": 53},
    "distilled": {"off": 51, "on": 62}
   },
   "generalisation_9_scans": {
-   "runner": "eval_pipeline.py on the CPU build, the runner the table in README.md used",
+   "runner": "finetune/eval_pipeline.py, the harness README.md's table used",
    "shipped": {"off": 43, "on": 43},
    "distilled": {"off": 43, "on": 43}
   }
  },
- "note": "The Vulkan per-document runner scores the same adapter lower than the CPU build (51 against 65 for the rules on the twelve), so only the pairs are comparable. Fit improved by nine fields; generalisation did not move."
+ "note": "The two pairs come from different harnesses: the twelve-invoice one reads 51 for the rules where the current harness reads 65, mostly because it scores tax_id strictly. Only the pairs are comparable. Fit improved by nine fields; generalisation did not move."
 }

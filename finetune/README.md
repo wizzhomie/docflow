@@ -174,12 +174,13 @@ dropped before the first step; the run used 1536. Thirty-two steps, 67 minutes o
 | 12 invoices, the ones it was trained on | 53 | **62** |
 | 9 scanned invoices, never in training | 43 | 43 |
 
-The two rows are not the same runner, and the absolute numbers are not comparable to the
-table above. The twelve-invoice pair comes from the per-document runner on the Vulkan
-build, which scores the same adapter lower than the CPU build that table used — 51 for the
-rules against 65. The nine-scan pair was measured on the CPU build, in the runner the rest
-of this file uses. Each pair is one runner and one adapter at a time, and that is the only
-comparison the numbers support.
+The two rows are not the same runner, and their absolute numbers are not comparable to the
+table above. The twelve-invoice pair comes from `eval_pipeline_perdoc.py`, which imports a
+copy of the harness that still scores `tax_id` strictly — one form only — so it reports 51
+for the rules where the current harness reports 65, and most of that gap is the missing
+alternative. The nine-scan pair was measured with `finetune/eval_pipeline.py`, the harness
+the rest of this file uses. Each pair is one runner and one adapter at a time, and that is
+the only comparison the numbers support.
 
 So: a positive result on fit and a null one on generalisation. The distilled student
 reproduces the teacher on the documents it was shown, nine fields better than the shipped
