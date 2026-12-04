@@ -233,8 +233,10 @@ def main() -> int:
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=1) + '\n',
                            encoding='utf-8')
     kept = sum(counts['kept'] for counts in report['fields'].values())
-    total = len(report['documents']) * len(FIELDS)
-    print(f'pointers kept: {kept}/{total}; report: {report_path}')
+    # A document that could not be read is reported but not counted: a denominator that
+    # includes it would make the run look worse than the teacher was.
+    labelled = sum(1 for document in report['documents'] if 'kept' in document)
+    print(f'pointers kept: {kept}/{labelled * len(FIELDS)}; report: {report_path}')
     return 0
 
 
