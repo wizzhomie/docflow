@@ -16,6 +16,7 @@ finetune/
   corpus/make_text_corpus.py     generate the synthetic corpus and its pointer labels
   corpus/make_training_data.py   corpus → chat JSONL in exactly the runtime prompt
   train_qlora.py                 QLoRA fine-tune (4-bit NF4, LoRA r=16, loss on the answer)
+  distill.py                     label real documents with a bigger model, keep verified pointers
   eval_pipeline.py               A/B through intake: rules alone vs rules + the layer
   latency_probe.py               one real request, measured: tokens and wall time
   results/                       what the runs above produced
@@ -125,6 +126,71 @@ this corpus, which is why the unit of the decision was the *class* of error — 
 read `vat` wrongly on 10 of the 12 invoices, and after the layer they read it wrongly on
 3.
 
+## Distillation: a bigger model labels twelve invoices, the small one copies it
+
+The synthetic corpus teaches the pointer format. It cannot teach what a ProZorro invoice
+looks like: two tax ids on one line, a VAT row that is empty on an invoice that prints
+20 %, a total printed above the subtotal. The twelve real invoices are that
+distribution — and they are far too few to train on. They are not too few to *label*
+with a larger model, which is the whole idea of distillation: pay for the big model once,
+offline, and let the small one answer from then on.
+
+`finetune/distill.py` sends each document to the teacher through the same request
+production builds (`meaning.build_request`), takes the pointer plan back, and keeps it
+only after `meaning.resolve` proves every pointer lands on text that is on that line.
+Where the corpus has a hand label, a pointer that contradicts it is dropped rather than
+repaired: the student must not learn a mistake we are in a position to see. One exception
+is written into the tool. `meaning.resolve` refuses a tax pointer more than two lines
+below the supplier name, because in a buyer-first layout the first number on the page is
+the buyer's — and these forms print the supplier's own ЄДРПОУ four lines down, under the
+bank details, so the guard drops a correct pointer on every one of them. `recover_tax_id`
+accepts it only when its digits are the labelled ones, which is the question the guard was
+protecting against.
+
+What the teacher managed, on the twelve invoices whose values are known:
+
+| | |
+| --- | ---: |
+| verified pointers | 82 / 84 |
+| pointers that contradicted the hand label | 0 |
+| the rules alone, on the same twelve | 65 / 84 |
+
+The zero is the number that matters for what follows. It is a zero over the fifty-nine
+readings where agreement can be decided by a rule — date, tax id, total, VAT, currency —
+and it covers exactly the fields the rules get wrong: `vat` on ten invoices and `total` on
+eight. `number` and `supplier` are compared only structurally, because they are printed in
+too many forms for a mismatch to prove an error. On the nine scanned invoices the teacher
+is a different story — 40 of 63 pointers against the rules' 43, and it abstains on all six
+handwritten dates. A 27B model does not replace OCR.
+
+The student saw 250 examples: the 238 synthetic ones and the twelve teacher-labelled real
+ones, one epoch, the same recipe as the adapter above. One change was forced by the data.
+The real prompts run 1000–1400 tokens, so at `seq 1024` seven of the twelve would have been
+dropped before the first step; the run used 1536. Thirty-two steps, 67 minutes on the
+1660 Ti, peak 5.3 GB, loss 0.46 → 0.0016.
+
+| documents | shipped adapter | distilled |
+| --- | ---: | ---: |
+| 12 invoices, the ones it was trained on | 53 | **62** |
+| 9 scanned invoices, never in training | 43 | 43 |
+
+The two rows are not the same runner, and the absolute numbers are not comparable to the
+table above. The twelve-invoice pair comes from the per-document runner on the Vulkan
+build, which scores the same adapter lower than the CPU build that table used — 51 for the
+rules against 65. The nine-scan pair was measured on the CPU build, in the runner the rest
+of this file uses. Each pair is one runner and one adapter at a time, and that is the only
+comparison the numbers support.
+
+So: a positive result on fit and a null one on generalisation. The distilled student
+reproduces the teacher on the documents it was shown, nine fields better than the shipped
+adapter, and then reads documents it has not seen exactly as well as before. That is what
+twelve documents can buy. Distillation as a *method* is cheap and reproducible — twelve
+API calls and one local hour — but it cannot turn a sample into a training set, and the
+teacher's own ceiling on the scan domain is below the rules, so there is little to copy
+there either. The next step is volume: three hundred labelled invoices, or a teacher
+labelled on text OCR can actually read. The tool is committed so that step is one command;
+the adapter is not shipped, because nothing here shows it reads an unseen document better.
+
 ## The cost, and why the model step is not in the response
 
 On the two cores of the target VM the model generates 5.6–5.9 tokens/s; the full
@@ -169,7 +235,7 @@ Nothing here is run by the product, so `tests/test_finetune.py` generates a corp
 builds the training set on every CI run: the prompt it checks is `meaning.PROMPT` itself,
 so a change to the runtime request that the generator does not follow fails the build
 instead of a retrain. The `finetune` job in `.github/workflows/ci.yml` lints this
-directory by path and runs those five tests. Pointing the layer at a local server needs no
+directory by path and runs those tests. Pointing the layer at a local server needs no
 key — `DOCFLOW_MEANING_URL=http://127.0.0.1:8080/v1/chat/completions`,
 `DOCFLOW_MEANING_MODEL=local`, and nothing leaves the machine.
 
@@ -180,6 +246,9 @@ key — `DOCFLOW_MEANING_URL=http://127.0.0.1:8080/v1/chat/completions`,
 * **The real invoices.** They are third-party documents, so the 84-field table cannot be
   re-run from this repository. `eval_pipeline.py` runs on any directory of texts with a
   manifest of expected values, which is how the table was made.
+* **The distilled set.** A distilled prompt carries the text of a real invoice, so the
+  JSONL `distill.py` writes stays in `finetune/data/` (git-ignored); what is committed is
+  the tool and the counts.
 * **The scanned half.** Scans were rendered and OCR'd during the experiment; their
   numbers (the adapter reads OCR text better than the rules do, and the rules' tax-ID
   anchor is where OCR hurts most) are not shipped, because the pages are real invoices.

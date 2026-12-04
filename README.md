@@ -184,6 +184,15 @@ training script, the A/B harness and the numbers as files live in
 [`finetune/`](finetune/README.md), together with the run that was thrown away because
 narrow fine-tuning cost the model its output format.
 
+One more experiment is written up there in full, and it did not ship.
+[`finetune/distill.py`](finetune/distill.py) lets a larger model label the real invoices —
+82 of 84 pointers came back verified, and none contradicted a hand label — and a student
+trained on twelve of them predicts those twelve nine fields better while reading the nine
+scanned invoices it never saw exactly as well as before. Distillation is cheap and
+reproducible: twelve API calls and one local hour. What it cannot do is turn twelve
+documents into a training set, which is the honest reason the tool is committed and the
+adapter is not.
+
 ## Handling dirty data
 
 The interesting engineering is not the happy path. These are the failure classes the

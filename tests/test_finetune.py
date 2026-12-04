@@ -26,6 +26,8 @@ PYTHON = sys.executable
 ROOT = Path(__file__).resolve().parents[1]
 FIELDS = ('number', 'date', 'supplier', 'tax_id', 'total', 'vat', 'currency')
 SPLITS = ('train', 'val', 'test')
+sys.path.insert(0, str(ROOT / 'finetune'))
+import distill  # noqa: E402 - the tool, not the product, and it puts this repo on the path itself
 
 
 def run(script: str, *args: str) -> None:
@@ -100,3 +102,45 @@ def test_no_document_is_in_two_splits(corpus, training):
     every = [name for part in SPLITS for name in split[part]]
     assert len(every) == len(set(every)) == len(list(corpus.glob('*.txt')))
     assert all(split[part] for part in SPLITS)
+
+
+INVOICE = '\n'.join([
+    'Рахунок на оплату № 104038 від 09 грудня 2025 р.',
+    'Постачальник: ТОВ «НОВА БУДІВЕЛЬНА ЛОГІСТИКА»',
+    'р/р UA743003350000000260082173222, Банк АТ «РАЙФФАЙЗЕН БАНК», МФО 300335',
+    "03148, м. Київ, вул. Стешенка Сім'ї 1, оф.7А",
+    'код за ЄДРПОУ 45328723, ІПН 453287226574',
+])
+
+
+def test_the_suppliers_own_tax_id_survives_the_block_guard():
+    """Production drops a tax pointer more than two lines below the supplier, because in a
+    buyer-first layout the first number is the buyer's. A ProZorro form prints the
+    supplier's own number under the bank details, four lines down — and the hand label,
+    not the guard, says whose number it is."""
+    plan = {'fields': {'tax_id': {'line': 5, 'text': '453287226574'}}}
+    assert distill.recover_tax_id(plan, INVOICE, '453287226574', '45328723') == {
+        'line': 5, 'text': '453287226574'}
+    # A number that is not the supplier's label is still refused, and so is a pointer
+    # that quotes a line it is not printed on.
+    assert distill.recover_tax_id(plan, INVOICE, '999999999999', None) is None
+    moved = {'fields': {'tax_id': {'line': 3, 'text': '453287226574'}}}
+    assert distill.recover_tax_id(moved, INVOICE, '453287226574', '45328723') is None
+
+
+def test_the_teacher_must_agree_with_what_the_label_says():
+    assert distill.agrees('total', 487776.0, 487776.0)
+    assert not distill.agrees('total', 406480.0, 487776.0)
+    # Both tax-id forms identify the party; a third number identifies neither.
+    assert distill.agrees('tax_id', '45328723', '453287226574', ['45328723'])
+    assert not distill.agrees('tax_id', '11111111', '453287226574', ['45328723'])
+    assert distill.agrees('currency', 'UAH', 'uah')
+
+
+def test_a_distilled_record_asks_what_production_asks():
+    text = 'Рахунок № 7\nВсього: 1 200,00 грн'
+    row = distill.record(text, {})
+    assert row['messages'][0]['content'] == meaning.build_prompt(text)
+    answer = json.loads(row['messages'][1]['content'])
+    assert set(answer['fields']) == set(FIELDS)
+    assert all(value is None for value in answer['fields'].values())

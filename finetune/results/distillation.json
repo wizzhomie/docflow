@@ -1,0 +1,41 @@
+{
+ "teacher": {
+  "model": "qwen/qwen3.8-27b",
+  "labelled": "12 ProZorro invoices with a text layer",
+  "fields": 84,
+  "pointers_verified": 82,
+  "disagreed_with_hand_label": 0,
+  "rules_on_the_same_twelve": 65
+ },
+ "teacher_on_scans": {
+  "documents": 9,
+  "fields": 63,
+  "pointers_verified": 40,
+  "rules_on_the_same_nine": 43,
+  "abstained_on_dates": 6
+ },
+ "student": {
+  "train_examples": 250,
+  "from_teacher": 12,
+  "seq_len": 1536,
+  "steps": 32,
+  "minutes": 67,
+  "peak_vram_gb": 5.3,
+  "loss_step_5": 0.4609,
+  "loss_step_30": 0.0016,
+  "adapter": "docflow-ft/training/adapter-qwen3-1.7b-distilled"
+ },
+ "ab": {
+  "fit_12_invoices": {
+   "runner": "eval_pipeline_perdoc.py on the Vulkan build",
+   "shipped": {"off": 51, "on": 53},
+   "distilled": {"off": 51, "on": 62}
+  },
+  "generalisation_9_scans": {
+   "runner": "eval_pipeline.py on the CPU build, the runner the table in README.md used",
+   "shipped": {"off": 43, "on": 43},
+   "distilled": {"off": 43, "on": 43}
+  }
+ },
+ "note": "The Vulkan per-document runner scores the same adapter lower than the CPU build (51 against 65 for the rules on the twelve), so only the pairs are comparable. Fit improved by nine fields; generalisation did not move."
+}
